@@ -1,0 +1,12 @@
+# Keep the build context small and free of local state/secrets.
+.venv
+.git
+runs
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.hypothesis
+.coverage
+htmlcov
+.env
+*.pem
