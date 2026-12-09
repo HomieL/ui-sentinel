@@ -13,7 +13,7 @@ Passing tests show that the code matches the author's expectations. They do not 
 | Metamorphic tests | Does the whole pipeline obey the same laws on real renders? | Self-comparison must be silent; an invisible addition must be silent; a new problem must not also be new when the PR is reverted | `pytest tests/e2e/test_metamorphic.py` |
 | E2E milestone tests | Does the real CLI still produce the claims in the README? | The README's claims | `pytest -m e2e` |
 | Fault injection (hand-picked) | Would the tests notice if a check were broken? | Each fault is a realistic bug; a test must fail | `tools/testing/fault_injection.py` |
-| Mutation testing (cosmic-ray) | Same question, for every operator and constant in the core modules | Any surviving mutant is a test gap or an equivalent change; each is triaged by hand | see below |
+| Mutation testing (cosmic-ray) | Same question, for every operator and constant in the core modules | Any surviving mutant is a test gap or an equivalent change; each is triaged by hand | see "Mutation testing results" |
 | Differential test (ui-diff) | Does an independent implementation agree? | Disagreements are settled by **looking at the screenshots** | `tools/differential/compare_with_ui_diff.py` |
 | Benchmark labels | Is a finding a real regression? | Screenshots inspected by the author. **Weakest link:** same author as the code. Needs a second, blind annotator | `ui-sentinel eval` |
 
@@ -23,7 +23,27 @@ Passing tests show that the code matches the author's expectations. They do not 
 - **Untested safety code.** The sandbox's "block non-GET" branch was never executed by any test (coverage), and removing it went unnoticed (fault injection). It is now covered by the server-witness test.
 - **A test that did not test what its name said.** "Argos hides the caret" also passed without Argos, because Playwright's `caret="hide"` does the same thing. Replaced by an `aria-busy` wait test that only Argos can pass.
 - **An unconsidered boundary.** A property test found that a pixel whose shift source lies outside the screenshot can never be "explained as moved". This was then made an explicit, documented decision: be conservative and leave it unexplained.
+- **A real bug, found while closing mutation gaps.** Writing tests to kill surviving mutants in `diff_structure.py` exposed that echo removal was symmetric: when a parent and child each looked like an inherited echo of the other, *both* findings were deleted and the change vanished from the report. Fixed by asymmetric removal (only an earlier, non-dropped finding can absorb a later one), with a regression test.
+- **An off-by-one in the retry budget (M5).** Procrastinate's `max_attempts` counts *retries*, our database counts *runs*. The queue ran a 4th attempt and marked an already-failed job "succeeded". The first test missed it because it only counted runner calls; it now asserts the queue's own row (`attempts == 3`, status `failed`).
 - **Independent agreement.** On the 10 samples, ui-diff and UI Sentinel agree on every case both detect, and neither reports anything outside the labels. ui-diff misses the two occlusion samples (003, 007), and screenshots confirm those bugs are real.
+
+## Mutation testing results
+
+Config: `tools/testing/cosmic-ray.toml`. Modules: `models.py`, `diff_structure.py`, `pipeline.py`, `evaluation.py`. Test command: `pytest -x -m "not browser"`. Each run starts from a fresh copy of the repo, because an interrupted cosmic-ray run can leave a mutated file behind.
+
+| Module | Mutants | Survived, before | Survived, after new tests |
+|---|---|---|---|
+| models.py | 270 | 42 (15.6%) | 15 (5.6%) |
+| diff_structure.py | 256 → 257 | 45 (17.6%) | 23 (8.9%) |
+| pipeline.py | 574 | 310 (54.0%) | 233 (40.6%) |
+| evaluation.py | 284 | 199 (70.1%) | 153 (53.9%) |
+| **Total** | 1384 → 1385 | **596 (43.1%)** | **424 (30.6%)** |
+
+The extra mutant comes from the echo-removal fix. The survivors that remain are not all test gaps:
+
+- **Code that only runs in a browser** (`diff_viewport`, `run_diff`, `run_evaluation`): 174 survivors. The mutation command excludes browser tests to keep each mutant fast. This code is covered by the browser and e2e tests, but mutation testing does not measure that.
+- **Markdown formatting** (`_scores_to_markdown`): 81 survivors. Low value; the e2e test checks the README numbers, not every cell format.
+- **`explained_share`**: 58 survivors. Many are probably equivalent: NumPy slicing already clips out-of-range indices, so mutating the explicit `min()`/`max()` clipping or the sentinel `-1000` changes nothing. Some are real gaps that have not been triaged yet, such as sub-pixel box edges (`ceil`) and the return value for an empty region.
 
 ## Known gaps (oracle problems not solved yet)
 
