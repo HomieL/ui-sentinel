@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Secrets: never commit API keys or GitHub App credentials
+.env
+*.pem
+
+# Run artifacts: screenshots and diffs are regenerated, so we don't version them
+runs/
+artifacts/
+playwright-report/
+test-results/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local checklist cache (compiled intents). CI should persist its own cache by key.
+.ui-sentinel-cache/
+.hypothesis/
+.coverage

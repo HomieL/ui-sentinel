@@ -1,0 +1,32 @@
+{
+  "id": "003-shipping-badge-overlaps-title",
+  "base": "../../pages/product.html",
+  "intent": "Add a 'Free shipping' badge next to the product title.",
+  "edits": [
+    {
+      "old": ".product-info { position: relative; }",
+      "new": ".product-info { position: relative; }\n  .shipping-badge { position: absolute; top: 4px; right: 0; background: #e3f8ff; color: #0b69a3; font-size: 14px; font-weight: 700; padding: 8px 14px; border-radius: 999px; }"
+    },
+    {
+      "old": "<h1 class=\"title\" data-testid=\"title\">",
+      "new": "<span class=\"shipping-badge\" data-testid=\"shipping-badge\">Free shipping</span>\n    <h1 class=\"title\" data-testid=\"title\">"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=shipping-badge"
+    ],
+    "regressions": [
+      {
+        "kind": "element_occluded",
+        "element": "testid=title",
+        "viewports": [
+          "mobile"
+        ],
+        "note": "badge is absolutely positioned at the top-right corner; when the column is narrow it sits on top of the title text"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "Absolute positioning works when the column is wide, collides with the title when it is narrow."
+}

@@ -1,0 +1,19 @@
+{
+  "id": "009-clean-wishlist-text",
+  "base": "../../pages/product.html",
+  "intent": "Rename the 'Add to wishlist' button to 'Save for later'.",
+  "edits": [
+    {
+      "old": "data-testid=\"wishlist-button\">Add to wishlist</button>",
+      "new": "data-testid=\"wishlist-button\">Save for later</button>"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=wishlist-button"
+    ],
+    "regressions": [],
+    "incomplete": []
+  },
+  "notes": "Clean PR: copy change only."
+}

@@ -1,0 +1,19 @@
+{
+  "id": "002-clean-buy-blue",
+  "base": "../../pages/product.html",
+  "intent": "Change the 'Buy now' button to our brand blue (#2563eb).",
+  "edits": [
+    {
+      "old": ".buy-button { background: #e12d39;",
+      "new": ".buy-button { background: #2563eb;"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=buy-button"
+    ],
+    "regressions": [],
+    "incomplete": []
+  },
+  "notes": "Clean PR: exactly the requested change."
+}

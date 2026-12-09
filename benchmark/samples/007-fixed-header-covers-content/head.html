@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora Desk Lamp · Lumen &amp; Co.</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #1f2933; background: #ffffff; }
+
+  .site-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; border-bottom: 1px solid #e4e7eb; background: #ffffff; position: fixed; top: 0; left: 0; right: 0; z-index: 10; }
+  .logo { font-weight: 700; font-size: 20px; white-space: nowrap; }
+  .nav { display: flex; gap: 20px; flex-wrap: wrap; }
+  .nav a { color: #1f2933; text-decoration: none; font-size: 15px; white-space: nowrap; }
+
+  .product { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; max-width: 1100px; margin: 32px auto; padding: 0 24px; }
+  .product-image { width: 100%; aspect-ratio: 4 / 3; background: linear-gradient(135deg, #cbd2d9, #9aa5b1); border-radius: 12px; }
+  .product-info { position: relative; }
+  .title { font-size: 32px; margin: 0 0 8px; }
+  .rating { color: #52606d; font-size: 14px; margin-bottom: 16px; }
+
+  .purchase-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .price { font-size: 28px; font-weight: 700; }
+  .buy-button { background: #e12d39; color: #ffffff; border: 0; border-radius: 8px; padding: 14px 28px; font-size: 16px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  .wishlist-button { background: transparent; color: #1f2933; border: 1px solid #9aa5b1; border-radius: 8px; padding: 13px 16px; font-size: 15px; white-space: nowrap; cursor: pointer; }
+
+  .description { margin-top: 24px; line-height: 1.6; color: #3e4c59; }
+  .site-footer { border-top: 1px solid #e4e7eb; padding: 24px; color: #7b8794; font-size: 13px; }
+
+  @media (max-width: 800px) {
+    .product { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .title { font-size: 26px; }
+  }
+</style>
+</head>
+<body>
+<header class="site-header" data-testid="header">
+  <div class="logo" data-testid="logo">Lumen &amp; Co.</div>
+  <nav class="nav" data-testid="nav" aria-label="Main">
+    <a href="#" data-testid="nav-shop">Shop</a>
+    <a href="#" data-testid="nav-lighting">Lighting</a>
+    <a href="#" data-testid="nav-about">About</a>
+  </nav>
+</header>
+
+<main class="product" data-testid="product">
+  <div class="product-image" data-testid="product-image" role="img" aria-label="Aurora desk lamp in brushed steel"></div>
+  <section class="product-info" data-testid="product-info">
+    <h1 class="title" data-testid="title">Aurora Desk Lamp</h1>
+    <div class="rating" data-testid="rating">4.7 out of 5 · 1,284 reviews</div>
+    <div class="purchase-row" data-testid="purchase-row">
+      <span class="price" data-testid="price">$1,299.99</span>
+      <button class="buy-button" data-testid="buy-button">Buy now</button>
+      <button class="wishlist-button" data-testid="wishlist-button">Add to wishlist</button>
+    </div>
+    <p class="description" data-testid="description">
+      A dimmable LED desk lamp with a brushed-steel arm, three color temperatures,
+      and a weighted base that stays put. Designed for long evenings of reading and work.
+    </p>
+  </section>
+</main>
+
+<footer class="site-footer" data-testid="footer">© 2026 Lumen &amp; Co. · Shipping · Returns · Contact</footer>
+</body>
+</html>

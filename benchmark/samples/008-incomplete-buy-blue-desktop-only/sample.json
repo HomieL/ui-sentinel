@@ -1,0 +1,28 @@
+{
+  "id": "008-incomplete-buy-blue-desktop-only",
+  "base": "../../pages/product.html",
+  "intent": "Change the 'Buy now' button to our brand blue (#2563eb) on all screen sizes.",
+  "edits": [
+    {
+      "old": ".description {",
+      "new": "@media (min-width: 801px) { .buy-button { background: #2563eb; } }\n  .description {"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=buy-button"
+    ],
+    "regressions": [],
+    "incomplete": [
+      {
+        "element": "testid=buy-button",
+        "viewports": [
+          "tablet",
+          "mobile"
+        ],
+        "note": "blue only applied inside a desktop media query; tablet and mobile still red"
+      }
+    ]
+  },
+  "notes": "No breakage, but the request is only partly done. Used for incomplete detection (Phase 2); counts as clean for regression false positives."
+}

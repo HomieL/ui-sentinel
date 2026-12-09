@@ -1,0 +1,23 @@
+{
+  "id": "006-clean-promo-banner",
+  "base": "../../pages/product.html",
+  "intent": "Add a promo banner at the very top of the page: 'Winter sale: 20% off all lamps'.",
+  "edits": [
+    {
+      "old": ".site-footer {",
+      "new": ".promo { background: #1f2933; color: #ffffff; text-align: center; padding: 10px 16px; font-size: 14px; }\n  .site-footer {"
+    },
+    {
+      "old": "<header class=\"site-header\" data-testid=\"header\">",
+      "new": "<div class=\"promo\" data-testid=\"promo-banner\">Winter sale: 20% off all lamps</div>\n<header class=\"site-header\" data-testid=\"header\">"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=promo-banner"
+    ],
+    "regressions": [],
+    "incomplete": []
+  },
+  "notes": "Clean PR, but everything below the banner moves down. Tests whether a method can tell a layout cascade from breakage."
+}

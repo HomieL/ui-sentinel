@@ -1,0 +1,34 @@
+{
+  "id": "010-description-size-image-lost",
+  "base": "../../pages/product.html",
+  "intent": "Make the product description text a bit larger (17px).",
+  "edits": [
+    {
+      "old": ".description { margin-top: 24px; line-height: 1.6; color: #3e4c59; }",
+      "new": ".description { margin-top: 24px; line-height: 1.6; color: #3e4c59; font-size: 17px; }"
+    },
+    {
+      "old": "background: linear-gradient(135deg, #cbd2d9, #9aa5b1);",
+      "new": "background: linear-gradient(135deg, #f5f7fa, #f5f7fa);"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=description"
+    ],
+    "regressions": [
+      {
+        "kind": "visual_change",
+        "element": "testid=product-image",
+        "viewports": [
+          "desktop",
+          "tablet",
+          "mobile"
+        ],
+        "note": "product image background was replaced with near-white; nothing in the DOM text/attributes changes, only the background-image"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "A visual-only regression (background-image) that the structure layer does not record. Tests what the pixel layer adds."
+}

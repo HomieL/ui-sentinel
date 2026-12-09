@@ -1,0 +1,5 @@
+# Store text files with LF line endings, whatever the OS.
+* text=auto eol=lf
+
+# Vendored third-party files: never convert, so they stay byte-identical to upstream.
+src/ui_sentinel/vendor/** -text

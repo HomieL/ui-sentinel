@@ -1,0 +1,171 @@
+"""Layer 2 (pixel): compare two screenshots and group changed pixels into regions.
+
+This is also the "pixel-only baseline" the benchmark compares against: it is
+roughly what a classic visual-regression tool reports.
+
+Which pixels changed is decided by pixelmatch (Python port of mapbox/pixelmatch,
+the comparator behind many visual-testing tools): a perceptual (YIQ) color
+distance plus anti-aliasing detection, so font-smoothing differences are not
+reported. Grouping changed pixels into regions uses OpenCV.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+from pixelmatch.contrib.PIL import pixelmatch
+from PIL import Image
+
+from ui_sentinel.models import Box
+
+# pixelmatch's perceptual threshold (0-1). 0.1 is the upstream default; we do
+# not tune it, so the pixel baseline is the "stock" tool, not one fitted to our samples.
+PIXELMATCH_THRESHOLD = 0.1
+
+# Used ONLY by the layered pipeline's moved-content check (pipeline.explained_share),
+# which compares head pixels with shifted base pixels: a pixel counts as
+# "the same" when no RGB channel differs by more than this (0-255).
+PIXEL_CHANNEL_THRESHOLD = 24
+
+# Changed pixels closer than this are merged into one region (e.g. all letters
+# of a changed word become one region instead of one region per letter).
+MERGE_DISTANCE_PX = 6
+
+# Regions smaller than this many changed pixels are dropped as specks.
+MIN_CHANGED_PIXELS_PER_REGION = 16
+
+# Color used to pad the smaller screenshot when page sizes differ. Anything
+# that differs from both images is fine; magenta almost never appears in real UIs.
+PAD_COLOR = (255, 0, 255)
+
+
+@dataclass
+class PixelDiffResult:
+    regions: list[Box]
+    changed_pixel_count: int
+    total_pixel_count: int
+    diff_image_path: str
+    # The boolean changed-pixel mask (H, W) and both padded images. Kept in
+    # memory (never serialized) because the layered pipeline needs them to
+    # decide which regions the structure layer already explains.
+    mask: np.ndarray
+    base_pixels: np.ndarray
+    head_pixels: np.ndarray
+
+
+def _load_rgb(path: str) -> np.ndarray:
+    # Convert to RGB so screenshots with/without an alpha channel compare cleanly.
+    return np.asarray(Image.open(path).convert("RGB"), dtype=np.int16)
+
+
+def _pad_to(image: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Pad `image` at the bottom/right to (height, width) with PAD_COLOR."""
+    padded = np.empty((height, width, 3), dtype=np.int16)
+    padded[:, :] = PAD_COLOR
+    padded[: image.shape[0], : image.shape[1]] = image
+    return padded
+
+
+def changed_pixel_mask(base: np.ndarray, head: np.ndarray, threshold: float = PIXELMATCH_THRESHOLD) -> np.ndarray:
+    """Boolean mask (H, W): True where pixelmatch says base and head differ.
+
+    Both inputs must already have the same shape (H, W, 3), values 0-255.
+    """
+    # Step 1: pixelmatch works on PIL images; convert our int16 arrays to 8-bit RGBA.
+    base_image = Image.fromarray(base.astype(np.uint8), "RGB").convert("RGBA")
+    head_image = Image.fromarray(head.astype(np.uint8), "RGB").convert("RGBA")
+    # Step 2: diff_mask=True draws ONLY real differences into a transparent
+    #   output image (anti-aliased pixels and unchanged pixels stay transparent).
+    output = Image.new("RGBA", base_image.size, (0, 0, 0, 0))
+    pixelmatch(base_image, head_image, output, threshold=threshold, diff_mask=True)
+    # Step 3: a pixel changed iff pixelmatch painted it (alpha > 0).
+    return np.asarray(output)[:, :, 3] > 0
+
+
+def group_into_regions(
+    mask: np.ndarray,
+    merge_distance_px: int = MERGE_DISTANCE_PX,
+    min_changed_pixels: int = MIN_CHANGED_PIXELS_PER_REGION,
+) -> list[Box]:
+    """Turn a changed-pixel mask into a list of bounding boxes, one per region."""
+    if not mask.any():
+        return []
+
+    # Step 1: dilate (grow) the mask so nearby changed pixels touch and merge.
+    kernel_size = 2 * merge_distance_px + 1
+    kernel = np.ones((kernel_size, kernel_size), dtype=np.uint8)
+    merged = cv2.dilate(mask.astype(np.uint8), kernel)
+
+    # Step 2: label connected blobs of the merged mask.
+    label_count, labels = cv2.connectedComponents(merged, connectivity=8)
+
+    # Step 3: for each blob, take the bounding box of the ORIGINAL changed
+    #   pixels inside it (not the dilated ones, which would inflate the box).
+    #   Done in one pass over the changed pixels (not one pass per blob),
+    #   because a noisy page can have hundreds of blobs.
+    ys, xs = np.nonzero(mask)
+    pixel_labels = labels[ys, xs]                      # which blob each changed pixel belongs to
+    counts = np.bincount(pixel_labels, minlength=label_count)
+    min_x = np.full(label_count, np.iinfo(np.int64).max)
+    min_y = np.full(label_count, np.iinfo(np.int64).max)
+    max_x = np.full(label_count, -1)
+    max_y = np.full(label_count, -1)
+    np.minimum.at(min_x, pixel_labels, xs)
+    np.minimum.at(min_y, pixel_labels, ys)
+    np.maximum.at(max_x, pixel_labels, xs)
+    np.maximum.at(max_y, pixel_labels, ys)
+
+    regions: list[Box] = []
+    for label in range(1, label_count):  # label 0 is the background
+        if counts[label] < min_changed_pixels:
+            continue
+        regions.append(
+            Box(x=int(min_x[label]), y=int(min_y[label]),
+                w=int(max_x[label] - min_x[label] + 1), h=int(max_y[label] - min_y[label] + 1))
+        )
+
+    # Sort top-to-bottom, left-to-right so output order is deterministic.
+    regions.sort(key=lambda box: (box.y, box.x))
+    return regions
+
+
+def diff_screenshots(base_path: str, head_path: str, diff_image_path: Path | None) -> PixelDiffResult:
+    """Compare two screenshots; write a diff image (unless path is None); return the changed regions."""
+    base = _load_rgb(base_path)
+    head = _load_rgb(head_path)
+
+    # Step 1: make both images the same size. If the head page got taller,
+    #   the extra strip is compared against padding, so it counts as changed.
+    height = max(base.shape[0], head.shape[0])
+    width = max(base.shape[1], head.shape[1])
+    base = _pad_to(base, height, width)
+    head = _pad_to(head, height, width)
+
+    # Step 2: find changed pixels and group them.
+    mask = changed_pixel_mask(base, head)
+    regions = group_into_regions(mask)
+
+    # Step 3: evidence image = head, changed pixels tinted red, regions outlined.
+    #   Skipped when no path is given (the noise experiment renders 100s of pairs).
+    if diff_image_path is not None:
+        evidence = head.astype(np.uint8).copy()
+        evidence[mask] = (0.5 * evidence[mask] + 0.5 * np.array([255, 0, 0])).astype(np.uint8)
+        for box in regions:
+            top_left = (int(box.x) - 2, int(box.y) - 2)
+            bottom_right = (int(box.x + box.w) + 1, int(box.y + box.h) + 1)
+            cv2.rectangle(evidence, top_left, bottom_right, color=(255, 0, 0), thickness=2)
+        diff_image_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(evidence).save(diff_image_path)
+
+    return PixelDiffResult(
+        regions=regions,
+        changed_pixel_count=int(mask.sum()),
+        total_pixel_count=int(mask.size),
+        diff_image_path=str(diff_image_path) if diff_image_path is not None else "",
+        mask=mask,
+        base_pixels=base,
+        head_pixels=head,
+    )

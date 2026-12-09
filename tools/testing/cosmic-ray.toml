@@ -1,0 +1,24 @@
+# Mutation testing for the core decision logic (pure Python, fast unit + property tests).
+#
+# cosmic-ray EDITS SOURCE FILES IN PLACE while it runs. Run it on a throwaway copy:
+#   cp -r src tests benchmark pyproject.toml <copy>/ && cd <copy>
+#   PYTHONPATH=<copy>/src cosmic-ray init <path-to-this-file> session.sqlite
+#   PYTHONPATH=<copy>/src cosmic-ray exec <path-to-this-file> session.sqlite
+#   cr-report session.sqlite
+# The venv with this project's dev dependencies must be active (test-command uses `python`).
+#
+# Browser-dependent code (render.py, collect_page.js) is covered by tools/testing/fault_injection.py instead.
+
+[cosmic-ray]
+module-path = [
+    "src/ui_sentinel/models.py",
+    "src/ui_sentinel/diff_structure.py",
+    "src/ui_sentinel/pipeline.py",
+    "src/ui_sentinel/evaluation.py",
+]
+timeout = 60.0
+excluded-modules = []
+test-command = "python -m pytest -x -q -p no:cacheprovider -m \"not browser\" tests"
+
+[cosmic-ray.distributor]
+name = "local"

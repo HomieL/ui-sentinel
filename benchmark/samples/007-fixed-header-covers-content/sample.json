@@ -1,0 +1,30 @@
+{
+  "id": "007-fixed-header-covers-content",
+  "base": "../../pages/product.html",
+  "intent": "Keep the header visible at the top of the screen while the user scrolls.",
+  "edits": [
+    {
+      "old": "border-bottom: 1px solid #e4e7eb; background: #ffffff; }",
+      "new": "border-bottom: 1px solid #e4e7eb; background: #ffffff; position: fixed; top: 0; left: 0; right: 0; z-index: 10; }"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=header"
+    ],
+    "regressions": [
+      {
+        "kind": "element_occluded",
+        "element": "testid=header",
+        "viewports": [
+          "desktop",
+          "tablet",
+          "mobile"
+        ],
+        "note": "position: fixed takes the header out of the flow, so the page content starts underneath it and its top is hidden (position: sticky was the right fix)"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "Requested behavior implemented with the wrong CSS; content slides under the header."
+}

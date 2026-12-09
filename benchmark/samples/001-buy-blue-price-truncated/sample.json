@@ -1,0 +1,36 @@
+{
+  "id": "001-buy-blue-price-truncated",
+  "base": "../../pages/product.html",
+  "intent": "Change the 'Buy now' button to our brand blue (#2563eb).",
+  "edits": [
+    {
+      "old": ".buy-button { background: #e12d39;",
+      "new": ".buy-button { background: #2563eb;"
+    },
+    {
+      "old": ".purchase-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }",
+      "new": ".purchase-row { display: flex; align-items: center; gap: 16px; flex-wrap: nowrap; }"
+    },
+    {
+      "old": ".price { font-size: 28px; font-weight: 700; }",
+      "new": ".price { font-size: 28px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=buy-button"
+    ],
+    "regressions": [
+      {
+        "kind": "text_truncated",
+        "element": "testid=price",
+        "viewports": [
+          "mobile"
+        ],
+        "note": "purchase row no longer wraps; on a narrow screen the price is squeezed and cut off with an ellipsis"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "The agent also 'tidied' the purchase row so it never wraps. Fine on wide screens, truncates the price on mobile."
+}

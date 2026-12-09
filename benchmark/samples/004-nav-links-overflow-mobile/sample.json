@@ -1,0 +1,33 @@
+{
+  "id": "004-nav-links-overflow-mobile",
+  "base": "../../pages/product.html",
+  "intent": "Add 'Deals' and 'Gift cards' links to the header navigation.",
+  "edits": [
+    {
+      "old": ".nav { display: flex; gap: 20px; flex-wrap: wrap; }",
+      "new": ".nav { display: flex; gap: 20px; flex-wrap: nowrap; flex-shrink: 0; }"
+    },
+    {
+      "old": "<a href=\"#\" data-testid=\"nav-about\">About</a>",
+      "new": "<a href=\"#\" data-testid=\"nav-about\">About</a>\n    <a href=\"#\" data-testid=\"nav-deals\">Deals</a>\n    <a href=\"#\" data-testid=\"nav-gift-cards\">Gift cards</a>"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "testid=nav-deals",
+      "testid=nav-gift-cards"
+    ],
+    "regressions": [
+      {
+        "kind": "horizontal_overflow",
+        "element": "testid=nav",
+        "viewports": [
+          "mobile"
+        ],
+        "note": "nav was made non-wrapping and non-shrinking; with five links the header is wider than a phone screen and the page scrolls sideways"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "Classic broken breakpoint."
+}

@@ -1,0 +1,26 @@
+{
+  "expected_changes": [
+    {
+      "id": "EC1",
+      "description": "Wishlist button no longer shows the text 'Add to wishlist'",
+      "target": {
+        "test_id": "wishlist-button"
+      },
+      "check": {
+        "kind": "text",
+        "value": ""
+      },
+      "viewports": [
+        "desktop",
+        "tablet",
+        "mobile"
+      ]
+    }
+  ],
+  "unverifiable": [
+    {
+      "requirement": "the wishlist button shows a heart icon",
+      "reason": "no check kind can verify which icon is drawn"
+    }
+  ]
+}

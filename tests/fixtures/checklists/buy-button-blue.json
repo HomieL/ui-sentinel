@@ -1,0 +1,22 @@
+{
+  "expected_changes": [
+    {
+      "id": "EC1",
+      "description": "Buy now button uses brand blue (#2563eb)",
+      "target": {
+        "test_id": "buy-button"
+      },
+      "check": {
+        "kind": "css",
+        "property": "background-color",
+        "value": "#2563eb"
+      },
+      "viewports": [
+        "desktop",
+        "tablet",
+        "mobile"
+      ]
+    }
+  ],
+  "unverifiable": []
+}

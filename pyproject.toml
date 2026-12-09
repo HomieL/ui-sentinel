@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ui-sentinel"
+version = "0.0.1"
+description = "Intent-conformance checks for AI-authored UI pull requests"
+requires-python = ">=3.12"
+dependencies = [
+    "playwright>=1.49",            # browser rendering; aria_snapshot() needs >= 1.49
+    "pillow>=10",                  # load/save screenshots
+    "numpy>=1.26",                 # pixel arithmetic
+    "opencv-python-headless>=4.9", # connected components for grouping changed pixels into regions
+    "pixelmatch>=0.4",             # perceptual pixel diff with anti-aliasing detection (port of mapbox/pixelmatch)
+    "anthropic>=2.18",             # Claude API: compiles the PR intent into a checklist (structured outputs)
+    "pydantic>=2",                 # checklist schema + validation of the LLM's output
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=7",        # coverage
+    "hypothesis[numpy]>=6", # property-based tests
+    "cosmic-ray>=8",        # mutation testing (tools/testing/cosmic-ray.toml)
+]
+
+[project.scripts]
+ui-sentinel = "ui_sentinel.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# The in-page collector script is read at import time by render.py.
+ui_sentinel = ["js/*.js", "vendor/argos_browser/*", "vendor/axe_core/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "browser: test launches a real Chromium (slower; needs `playwright install chromium`)",
+    "e2e: end-to-end milestone test that runs the full pipeline through the CLI (slowest)",
+]
