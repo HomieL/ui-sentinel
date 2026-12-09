@@ -102,8 +102,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if run.count("regression") or run.count("incomplete") else 0
 
     if args.command in ("init-db", "serve", "worker"):
+        import logging
+
         import procrastinate
         import psycopg
+
+        # Services run unattended: without this, a worker prints nothing at all
+        # (not even "Starting job ..."), and an incident has no timeline to read.
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
         from ui_sentinel.service import db
         from ui_sentinel.service.settings import build_reporter, load_settings

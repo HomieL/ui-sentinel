@@ -119,7 +119,8 @@ def test_three_prs_are_checked_concurrently_and_resubmission_reuses_the_result(s
         assert again.json()["job_id"] == job_ids["001-buy-blue-price-truncated"]
         assert again.json()["status"] == "succeeded"
         with psycopg.connect(database_url) as conn:
-            assert conn.execute("SELECT count(*) FROM procrastinate_jobs").fetchone()[0] == 3
+            assert conn.execute("SELECT count(*) FROM procrastinate_jobs WHERE task_name = 'run_check_job'"
+                                ).fetchone()[0] == 3
 
         # Step 5: metrics report the three finished jobs with latency percentiles.
         metrics = http.get("/metrics").json()

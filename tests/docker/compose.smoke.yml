@@ -1,0 +1,14 @@
+# Overlay for the Docker smoke test (tests/e2e/test_docker_deploy.py).
+#
+#   docker compose -f docker-compose.yml -f tests/docker/compose.smoke.yml up
+#
+# Adds a "deployments" container that serves the benchmark's base and head
+# pages over HTTP, standing in for a production site and PR preview sites.
+# Workers reach it by its service name, so the job's sandbox allowlist is
+# just "deployments".
+services:
+  deployments:
+    image: ui-sentinel:local
+    command: ["python", "-m", "http.server", "8080", "--directory", "/sites"]
+    volumes:
+      - ${SMOKE_SITES_DIR:?set SMOKE_SITES_DIR to the generated sites folder}:/sites:ro

@@ -75,7 +75,8 @@ def run_through_queue(database_url, runner, reporter=None):
     with app.open():
         app.configure_task(TASK_NAME, lock=lock_for(SUBMISSION.repo, SUBMISSION.pr_number)).defer(job_id=job_id)
         app.run_worker(wait=False, install_signal_handlers=False, listen_notify=False)
-    services.queue_jobs = list(connector.jobs.values())   # Procrastinate's own view, for counter checks
+    # Procrastinate's own view, for counter checks. Only check jobs: the worker also defers the periodic sweep.
+    services.queue_jobs = [job for job in connector.jobs.values() if job["task_name"] == TASK_NAME]
     return job_id, services
 
 

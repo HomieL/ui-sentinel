@@ -3,6 +3,12 @@
 Two counters must agree on when to give up: Procrastinate's retry strategy
 and our job row's `attempts`. MAX_ATTEMPTS is the total number of runs (first
 one included); see create_app for how it maps onto Procrastinate's setting.
+
+A worker that dies mid-job (OOM kill, node lost, `docker kill`) cannot raise
+anything, so a periodic sweep finds its jobs by missed heartbeats and puts
+them back on the queue. A crash uses up an attempt like any retryable error,
+in both counters, so a page that crashes every worker fails after
+MAX_ATTEMPTS runs instead of looping forever.
 """
 
 from __future__ import annotations
@@ -27,7 +33,13 @@ from ui_sentinel.service.submission import CheckSubmission
 log = logging.getLogger(__name__)
 
 TASK_NAME = "run_check_job"
+SWEEP_TASK_NAME = "retry_stalled_jobs"
 MAX_ATTEMPTS = 3
+# How often the sweep runs (6-field cron: the last field is seconds) and how long a
+# worker may miss heartbeats before its jobs count as stalled. Workers send a
+# heartbeat every 10 s (Procrastinate's default), so 30 s = three missed beats.
+SWEEP_CRON = "* * * * * */15"
+STALLED_AFTER_SECONDS = 30
 # Transient infrastructure failures: worth another attempt. Everything else
 # (bad input, a code bug, a refused compile) fails the job immediately.
 RETRYABLE_EXCEPTIONS: tuple[type[BaseException], ...] = (
@@ -45,6 +57,10 @@ class Services:
     max_attempts: int = MAX_ATTEMPTS
     # Base of the exponential backoff between attempts (seconds). Tests set 0 to retry immediately.
     retry_wait_seconds: int = 2
+
+
+class WorkerDiedTooOftenError(Exception):
+    """The job's worker died on every allowed attempt. Not retryable: retrying would loop."""
 
 
 def lock_for(repo: str, pr_number: int) -> str:
@@ -73,6 +89,13 @@ def execute_job(job_id: int, services: Services) -> None:
         if job is None:
             log.info("job %s already finished or unknown; skipping", job_id)
             return
+        # Step 1b: more runs than allowed means earlier attempts died with their
+        # worker (re-delivered by the stalled-job sweep, see retry_stalled_jobs).
+        if job["attempts"] > services.max_attempts:
+            message = f"worker stopped responding during all {services.max_attempts} attempts"
+            db.mark_failed(conn, job_id, message)
+            services.reporter.report(conn, job, "completed", "failure", "Check could not run", message)
+            raise WorkerDiedTooOftenError(message)
         services.reporter.report(conn, job, "in_progress", None, "Checking…", "UI Sentinel is checking this PR.")
         submission = CheckSubmission.model_validate(job["submission"])
 
@@ -100,8 +123,36 @@ def execute_job(job_id: int, services: Services) -> None:
         services.reporter.report(conn, job, "completed", result["conclusion"], title, summary)
 
 
+async def retry_stalled_jobs(app: procrastinate.App, database_url: str,
+                             stalled_after_seconds: float = STALLED_AFTER_SECONDS) -> list[int]:
+    """Put check jobs whose worker stopped sending heartbeats back on the queue.
+
+    Returns our job ids that were re-queued. The sweep task runs under a lock, so
+    sweeps never overlap; retry_job also only moves a job that is still 'doing'.
+    """
+    # Step 1: jobs held by dead workers. Only our check task: the sweep never retries itself.
+    stalled = await app.job_manager.get_stalled_jobs(task_name=TASK_NAME,
+                                                     seconds_since_heartbeat=stalled_after_seconds)
+    requeued = []
+    async with await psycopg.AsyncConnection.connect(database_url, autocommit=True) as conn:
+        for queue_job in stalled:
+            job_id = queue_job.task_kwargs["job_id"]
+            # Step 2: our row first, so GET /api/checks/{id} stops claiming it is running.
+            # (In this order a worker that picks the job up right after Step 3 moves the
+            # row to 'running' and nothing overwrites it back.)
+            await conn.execute(
+                "UPDATE check_jobs SET status = 'queued', error = %s WHERE id = %s AND status = 'running'",
+                (f"worker stopped responding; re-queued (queue job {queue_job.id})", job_id))
+            # Step 3: back to 'todo' in the queue. Procrastinate adds 1 to its attempt
+            # count here, matching the run our job row already counted (Step 1 of execute_job).
+            await app.job_manager.retry_job(queue_job)
+            log.warning("re-queued job %s: its worker stopped sending heartbeats", job_id)
+            requeued.append(job_id)
+    return requeued
+
+
 def create_app(connector: Any, services: Services) -> procrastinate.App:
-    """The Procrastinate app with our one task registered, bound to `services`."""
+    """The Procrastinate app with our tasks registered, bound to `services`."""
     app = procrastinate.App(connector=connector)
 
     @app.task(
@@ -118,6 +169,14 @@ def create_app(connector: Any, services: Services) -> procrastinate.App:
     )
     def run_check_job(job_id: int) -> None:
         execute_job(job_id, services)
+
+    # Every worker schedules the sweep (Procrastinate defers each tick once). queueing_lock:
+    # at most one sweep waiting; lock: at most one running, so two sweeps never act on
+    # the same stale list (one could re-queue a job another worker just picked up).
+    @app.periodic(cron=SWEEP_CRON)
+    @app.task(name=SWEEP_TASK_NAME, queueing_lock=SWEEP_TASK_NAME, lock=SWEEP_TASK_NAME)
+    async def sweep_stalled_jobs(timestamp: int) -> None:
+        await retry_stalled_jobs(app, services.database_url)
 
     return app
 

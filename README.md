@@ -83,6 +83,7 @@ curl localhost:8000/api/checks/1   # status, attempts, verdict
 
 - **Idempotent:** the same (repo, PR, head SHA, URLs, pages, intent) returns the existing job; enforced by a UNIQUE key in Postgres, including under concurrent submissions.
 - **One check per PR at a time** (queue lock). **Retries only for transient errors** (browser crash, timeout, unstable page), at most 3 runs.
+- **A dead worker loses no work:** a periodic sweep re-queues jobs whose worker stopped sending heartbeats. Measured by `docker kill`-ing the worker container mid-job: the other replica finished the job 52 s later. A job that kills every worker fails after 3 runs instead of looping.
 - **GitHub reporting** as one check run per job, created once and then updated (needs a GitHub App: `UI_SENTINEL_GITHUB_APP_ID` + `UI_SENTINEL_GITHUB_PRIVATE_KEY_FILE`).
 - **Sandbox:** the browser may only load the job's base and head hosts; all non-GET requests are blocked.
 - Without Docker: `ui-sentinel init-db`, `ui-sentinel serve`, `ui-sentinel worker --concurrency 2` with `UI_SENTINEL_DATABASE_URL` set.
@@ -98,7 +99,9 @@ curl localhost:8000/api/checks/1   # status, attempts, verdict
   In a burst, p95 is mostly queue wait. Scaling is sub-linear (4x slots, about 3x throughput), and per-job processing
   time grows with concurrency. Hypothesis, **not yet tested:** jobs in one worker process are threads, and the
   pure-Python pixel diff contends for the GIL, so scaling out should use more worker *processes* rather than more threads.
-- Status: tested end to end against a real PostgreSQL (embedded, via `pgserver`). **The Docker image and the GitHub App path have not been run yet.**
+- Status: tested end to end in-process against a real PostgreSQL (embedded, via `pgserver`), and as the real
+  docker-compose stack (postgres:16, API, 2 worker replicas) by `pytest -m docker`, including the chaos test above.
+  **The GitHub App path has not been run yet.**
 
 ## Repository layout
 

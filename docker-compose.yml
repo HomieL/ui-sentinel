@@ -23,6 +23,8 @@ services:
 
   # Runs once: creates our tables and the queue schema.
   init-db:
+    # All three app services share one image tag, so it is built once.
+    image: ui-sentinel:local
     build: .
     command: ["ui-sentinel", "init-db"]
     environment: &app-env
@@ -36,15 +38,17 @@ services:
         condition: service_healthy
 
   api:
+    image: ui-sentinel:local
     build: .
     environment: *app-env
     ports:
-      - "8000:8000"
+      - "${UI_SENTINEL_PORT:-8000}:8000"
     depends_on:
       init-db:
         condition: service_completed_successfully
 
   worker:
+    image: ui-sentinel:local
     build: .
     command: ["ui-sentinel", "worker", "--concurrency", "2"]
     environment: *app-env

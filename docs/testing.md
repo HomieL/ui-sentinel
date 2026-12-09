@@ -14,6 +14,7 @@ Passing tests show that the code matches the author's expectations. They do not 
 | E2E milestone tests | Does the real CLI still produce the claims in the README? | The README's claims | `pytest -m e2e` |
 | Fault injection (hand-picked) | Would the tests notice if a check were broken? | Each fault is a realistic bug; a test must fail | `tools/testing/fault_injection.py` |
 | Mutation testing (cosmic-ray) | Same question, for every operator and constant in the core modules | Any surviving mutant is a test gap or an equivalent change; each is triaged by hand | see "Mutation testing results" |
+| Chaos test (Docker) | Does a worker crash lose work? | `docker kill` is a real SIGKILL, so nothing in our code can paper over it; the job must still finish, with `attempts == 2` | `pytest -m docker` |
 | Differential test (ui-diff) | Does an independent implementation agree? | Disagreements are settled by **looking at the screenshots** | `tools/differential/compare_with_ui_diff.py` |
 | Benchmark labels | Is a finding a real regression? | Screenshots inspected by the author. **Weakest link:** same author as the code. Needs a second, blind annotator | `ui-sentinel eval` |
 
@@ -25,6 +26,8 @@ Passing tests show that the code matches the author's expectations. They do not 
 - **An unconsidered boundary.** A property test found that a pixel whose shift source lies outside the screenshot can never be "explained as moved". This was then made an explicit, documented decision: be conservative and leave it unexplained.
 - **A real bug, found while closing mutation gaps.** Writing tests to kill surviving mutants in `diff_structure.py` exposed that echo removal was symmetric: when a parent and child each looked like an inherited echo of the other, *both* findings were deleted and the change vanished from the report. Fixed by asymmetric removal (only an earlier, non-dropped finding can absorb a later one), with a regression test.
 - **An off-by-one in the retry budget (M5).** Procrastinate's `max_attempts` counts *retries*, our database counts *runs*. The queue ran a 4th attempt and marked an already-failed job "succeeded". The first test missed it because it only counted runner calls; it now asserts the queue's own row (`attempts == 3`, status `failed`).
+- **Both queue counters count crashes the same way.** The recovery tests confirmed it: after three runs died with their workers and a fourth delivery was refused, our row and Procrastinate both show 4 attempts. The test's first expectation (3 in the queue) was wrong: Procrastinate also counts the finishing run.
+- **A silent worker.** Writing the chaos test showed the worker configured no logging, so a container printed nothing, not even which job it started. Services now log with timestamps; the chaos test uses that log to find the container to kill.
 - **Independent agreement.** On the 10 samples, ui-diff and UI Sentinel agree on every case both detect, and neither reports anything outside the labels. ui-diff misses the two occlusion samples (003, 007), and screenshots confirm those bugs are real.
 
 ## Mutation testing results

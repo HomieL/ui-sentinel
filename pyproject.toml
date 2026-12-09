@@ -49,4 +49,5 @@ markers = [
     "browser: test launches a real Chromium (slower; needs `playwright install chromium`)",
     "e2e: end-to-end milestone test that runs the full pipeline through the CLI (slowest)",
     "db: test uses the embedded PostgreSQL (pgserver)",
+    "docker: test builds the image and runs the docker-compose stack (needs a running Docker daemon)",
 ]
