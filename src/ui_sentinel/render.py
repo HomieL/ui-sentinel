@@ -117,6 +117,14 @@ AXE_OPTIONS = {
 }
 
 
+class PageNotStableError(RuntimeError):
+    """The page never met Argos's stability conditions (fonts, images, aria-busy) in time.
+
+    Its own type so the service can treat it as a transient infrastructure
+    failure (e.g. a slow preview deployment) and retry, unlike a code bug.
+    """
+
+
 @dataclass(frozen=True)
 class RenderOptions:
     noise_controls: bool = True
@@ -185,7 +193,7 @@ def stabilize_page(page: Page) -> dict:
     except PlaywrightTimeoutError as error:
         # Say WHY the page never became stable instead of a bare timeout.
         reasons = page.evaluate("ctx => window.__ARGOS__.getWaitFailureExplanations(ctx)", argos_context)
-        raise RuntimeError(f"page did not become stable within {STABILITY_TIMEOUT_MS} ms: {reasons}") from error
+        raise PageNotStableError(f"page did not become stable within {STABILITY_TIMEOUT_MS} ms: {reasons}") from error
     return argos_context
 
 

@@ -67,6 +67,39 @@ pytest -m "not browser"      # fast unit tests only
 pytest -m e2e                # milestone tests: run the real CLI and re-check the README claims
 ```
 
+## Service (M5)
+
+The same check, as a service: an HTTP API, PostgreSQL as both database and job queue, and a pool of browser workers.
+Design and trade-offs: [ADR 0004](docs/adr/0004-check-service-architecture.md).
+
+```bash
+docker compose up --build          # postgres + init-db + api (:8000) + 2 workers x 2 browsers
+curl -X POST localhost:8000/api/checks -H 'content-type: application/json' -d '{
+  "repo": "owner/name", "pr_number": 12, "head_sha": "abc1234",
+  "base_url": "https://example.com", "head_url": "https://pr-12.preview.example.com",
+  "intent": "Make the Buy now button brand blue (#2563eb)", "pages": ["/", "/pricing"]}'
+curl localhost:8000/api/checks/1   # status, attempts, verdict
+```
+
+- **Idempotent:** the same (repo, PR, head SHA, URLs, pages, intent) returns the existing job; enforced by a UNIQUE key in Postgres, including under concurrent submissions.
+- **One check per PR at a time** (queue lock). **Retries only for transient errors** (browser crash, timeout, unstable page), at most 3 runs.
+- **GitHub reporting** as one check run per job, created once and then updated (needs a GitHub App: `UI_SENTINEL_GITHUB_APP_ID` + `UI_SENTINEL_GITHUB_PRIVATE_KEY_FILE`).
+- **Sandbox:** the browser may only load the job's base and head hosts; all non-GET requests are blocked.
+- Without Docker: `ui-sentinel init-db`, `ui-sentinel serve`, `ui-sentinel worker --concurrency 2` with `UI_SENTINEL_DATABASE_URL` set.
+- **Load test** (`tools/loadtest/run_load.py`, measured 2026-12-08, one 32-core Windows laptop, embedded PostgreSQL):
+  a burst of 12 jobs (each a full 3-viewport check of sample 001, no LLM), one worker process:
+
+  | Concurrency | Throughput (jobs/min) | Submit-to-verdict p50 / p95 | Queue wait p50 / p95 | Processing p50 / p95 |
+  |---|---|---|---|---|
+  | 1 | 4.7 | 83.4 / 146.4 s | 70.7 / 133.7 s | 12.7 / 12.9 s |
+  | 2 | 8.5 | 49.2 / 84.4 s | 35.2 / 70.3 s | 14.1 / 14.1 s |
+  | 4 | 14.3 | 33.9 / 50.4 s | 17.1 / 33.9 s | 16.9 / 17.0 s |
+
+  In a burst, p95 is mostly queue wait. Scaling is sub-linear (4x slots, about 3x throughput), and per-job processing
+  time grows with concurrency. Hypothesis, **not yet tested:** jobs in one worker process are threads, and the
+  pure-Python pixel diff contends for the GIL, so scaling out should use more worker *processes* rather than more threads.
+- Status: tested end to end against a real PostgreSQL (embedded, via `pgserver`). **The Docker image and the GitHub App path have not been run yet.**
+
 ## Repository layout
 
 ```

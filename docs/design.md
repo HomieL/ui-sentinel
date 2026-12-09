@@ -233,7 +233,7 @@ Python 3.12, FastAPI, Playwright (Python), Redis + RQ, PostgreSQL, pixelmatch / 
 | M2 | First benchmark samples | "Make Buy-now blue" + mobile price truncation, detected end to end | Done (10 samples) |
 | M3 | Intent compiler + replay | Checklist JSON → Playwright assertions; re-run makes 0 LLM calls | Built: compile (Claude, structured output, cached), replay via Playwright assertions, incomplete detection; e2e with hand-written checklists + fake client. **Not yet run against the real API** |
 | M4 | Injected-bug benchmark v1 + baseline numbers | First measured recall / FP table | Phase-1 table done (oracle intent); grow samples on real OSS front ends |
-| M5 | Backend (queue, workers, cache, GitHub App) | PR comment on a real repo (trace.run / AlgoQuest) | |
+| M5 | Backend (queue, workers, cache, GitHub App) | PR comment on a real repo (trace.run / AlgoQuest) | Built (ADR 0004): API, Postgres queue, workers, idempotency, retries, check-run reporting, load test. Not yet: Docker run, real GitHub App, real repo |
 | M6 | Real agent PR study + write-up | Blog post; upstream reports of verified regressions only | |
 
 ### Phase-1 known limitations

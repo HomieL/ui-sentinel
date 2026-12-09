@@ -48,6 +48,13 @@ def main(argv: list[str] | None = None) -> int:
     check_parser.add_argument("--out", type=Path, default=Path("runs/check"))
     check_parser.add_argument("--viewports", type=_parse_viewports, default=tuple(VIEWPORTS))
 
+    commands.add_parser("init-db", help="create the service's tables and the job queue schema")
+    serve_parser = commands.add_parser("serve", help="run the HTTP API")
+    serve_parser.add_argument("--host", default="127.0.0.1")
+    serve_parser.add_argument("--port", type=int, default=8000)
+    worker_parser = commands.add_parser("worker", help="run check jobs from the queue")
+    worker_parser.add_argument("--concurrency", type=int, default=2, help="jobs (browsers) run in parallel")
+
     eval_parser = commands.add_parser("eval", help="score methods on the labeled benchmark samples")
     eval_parser.add_argument("--samples", type=Path, default=Path("benchmark/samples"))
     eval_parser.add_argument("--out", type=Path, default=Path("runs/eval"))
@@ -93,6 +100,37 @@ def main(argv: list[str] | None = None) -> int:
         print(f"verdict: {markdown_path}")
         # Non-zero exit when the PR has problems, so CI can fail the check.
         return 1 if run.count("regression") or run.count("incomplete") else 0
+
+    if args.command in ("init-db", "serve", "worker"):
+        import procrastinate
+        import psycopg
+
+        from ui_sentinel.service import db
+        from ui_sentinel.service.settings import build_reporter, load_settings
+        from ui_sentinel.service.worker import Services, create_app, default_runner, run_worker
+
+        settings = load_settings()
+        services = Services(database_url=settings.database_url,
+                            runner=default_runner(settings.artifacts_dir, settings.cache_dir),
+                            reporter=build_reporter(settings))
+        queue = create_app(procrastinate.PsycopgConnector(conninfo=settings.database_url), services)
+
+        if args.command == "init-db":
+            with psycopg.connect(settings.database_url, autocommit=True) as conn:
+                db.apply_schema(conn)
+            with queue.open():
+                queue.schema_manager.apply_schema()
+            print("database ready")
+            return 0
+        if args.command == "serve":
+            import uvicorn
+
+            from ui_sentinel.service.api import create_api
+
+            uvicorn.run(create_api(settings.database_url, queue, settings.api_token), host=args.host, port=args.port)
+            return 0
+        run_worker(queue, concurrency=args.concurrency)
+        return 0
 
     if args.command == "eval":
         from ui_sentinel.benchmark import load_samples

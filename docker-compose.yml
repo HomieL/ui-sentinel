@@ -1,0 +1,63 @@
+# Local deployment: PostgreSQL (database + queue), the API, and browser workers.
+#
+#   docker compose up --build
+#   curl localhost:8000/healthz
+#
+# Secrets (API token, GitHub App key, Anthropic credentials) come from the
+# environment / a .env file next to this one, never from this file.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sentinel-local-only}
+      POSTGRES_DB: sentinel
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinel"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Runs once: creates our tables and the queue schema.
+  init-db:
+    build: .
+    command: ["ui-sentinel", "init-db"]
+    environment: &app-env
+      UI_SENTINEL_DATABASE_URL: postgresql://sentinel:${POSTGRES_PASSWORD:-sentinel-local-only}@postgres:5432/sentinel
+      UI_SENTINEL_API_TOKEN: ${UI_SENTINEL_API_TOKEN:-}
+      UI_SENTINEL_GITHUB_APP_ID: ${UI_SENTINEL_GITHUB_APP_ID:-}
+      UI_SENTINEL_GITHUB_PRIVATE_KEY_FILE: ${UI_SENTINEL_GITHUB_PRIVATE_KEY_FILE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment: *app-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      init-db:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    command: ["ui-sentinel", "worker", "--concurrency", "2"]
+    environment: *app-env
+    volumes:
+      - artifacts:/data
+    # Chromium needs more shared memory than Docker's 64 MB default.
+    shm_size: "1gb"
+    deploy:
+      replicas: 2
+    depends_on:
+      init-db:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  artifacts:
