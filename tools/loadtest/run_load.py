@@ -1,7 +1,10 @@
 """Load test: submit-to-verdict latency (p50/p95) and throughput vs worker concurrency.
 
 Scenario ("burst"): N check jobs are submitted at once through the HTTP API,
-then a worker with C parallel slots drains the queue. Each job is the same
+then P worker processes with T parallel slots (threads) each drain the queue.
+A layout "PxT" (e.g. 1x4, 4x1) has P*T slots in total; comparing layouts with
+the same total isolates what threads in one Python process share: the GIL.
+Every layout starts its workers as fresh processes, so startup cost is the same. Each job is the same
 real check (sample 001: base vs head page, 3 viewports, hand-written checklist,
 no LLM) served by local HTTP servers, with a distinct head SHA so idempotency
 does not merge them.
@@ -11,7 +14,7 @@ Latency is split into its two parts, read from the job rows:
   processing = finished_at - started_at  (the browser work itself)
   total      = finished_at - created_at
 
-Usage: python tools/loadtest/run_load.py --jobs 12 --concurrency 1 2 4 --out runs/loadtest
+Usage: python tools/loadtest/run_load.py --jobs 12 --layouts 1x1 1x4 4x1 --repeats 2 --out runs/loadtest
 Uses an embedded PostgreSQL (pgserver); nothing to set up.
 """
 
@@ -20,6 +23,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import multiprocessing
 import platform
 import shutil
 import statistics
@@ -67,16 +71,31 @@ def percentile(values: list[float], q: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
-def run_round(admin_url: str, jobs: int, concurrency: int, base_url: str, head_url: str, workdir: Path) -> dict:
+def parse_layout(layout: str) -> tuple[int, int]:
+    """"4x2" -> (4 processes, 2 threads each)."""
+    processes, _, threads = layout.lower().partition("x")
+    return int(processes), int(threads)
+
+
+def drain_in_process(database_url: str, artifacts_dir: Path, cache_dir: Path, threads: int) -> None:
+    """One worker process: drain the queue with `threads` parallel jobs, exit when it is empty.
+
+    Top-level so multiprocessing can start it in a fresh interpreter (spawn): its own GIL.
+    """
+    services = Services(database_url=database_url, runner=default_runner(artifacts_dir, cache_dir))
+    queue = create_app(procrastinate.PsycopgConnector(conninfo=database_url), services)
+    run_worker(queue, wait=False, concurrency=threads, install_signal_handlers=False, listen_notify=False)
+
+
+def run_round(admin_url: str, jobs: int, layout: str, base_url: str, head_url: str, workdir: Path) -> dict:
+    processes, threads = parse_layout(layout)
     # Step 1: a fresh database per round, so rounds don't affect each other.
-    name = f"load_c{concurrency}_{int(time.time())}"
+    name = f"load_{processes}x{threads}_{time.time_ns()}"
     with psycopg.connect(admin_url, autocommit=True) as admin:
         admin.execute(f'CREATE DATABASE "{name}"')
     database_url = admin_url.rpartition("/")[0] + f"/{name}"
-    services = Services(database_url=database_url,
-                        runner=default_runner(workdir / f"artifacts-{concurrency}", workdir / "cache"))
+    services = Services(database_url=database_url, runner=lambda submission, job_id: {})  # API side only
     api_queue = create_app(procrastinate.PsycopgConnector(conninfo=database_url), services)
-    worker_queue = create_app(procrastinate.PsycopgConnector(conninfo=database_url), services)
     with psycopg.connect(database_url, autocommit=True) as conn:
         db.apply_schema(conn)
     with api_queue.open():
@@ -92,11 +111,19 @@ def run_round(admin_url: str, jobs: int, concurrency: int, base_url: str, head_u
                 "base_url": base_url, "head_url": head_url, "intent": sample.intent, "pages": ["/"],
                 "checklist": checklist})
             assert response.status_code == 202, response.text
-        # Step 3: drain the queue with C parallel slots.
+        # Step 3: drain the queue with P processes x T threads, all started together.
+        context = multiprocessing.get_context("spawn")   # fresh interpreters on every OS
+        artifacts = workdir / f"artifacts-{name}"
         started = time.perf_counter()
-        run_worker(worker_queue, wait=False, concurrency=concurrency, install_signal_handlers=False,
-                   listen_notify=False)
+        workers = [context.Process(target=drain_in_process,
+                                   args=(database_url, artifacts, workdir / "cache", threads))
+                   for _ in range(processes)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
         wall = time.perf_counter() - started
+        assert all(worker.exitcode == 0 for worker in workers), [w.exitcode for w in workers]
 
     # Step 4: latencies from the job rows.
     with psycopg.connect(database_url) as conn:
@@ -110,7 +137,8 @@ def run_round(admin_url: str, jobs: int, concurrency: int, base_url: str, head_u
     ok = [r for r in rows if r[0] == "succeeded"]
     waits, processing, totals = ([float(r[i]) for r in ok] for i in (1, 2, 3))
     return {
-        "concurrency": concurrency, "jobs": jobs, "failed": failed, "drain_seconds": round(wall, 1),
+        "layout": f"{processes}x{threads}", "processes": processes, "threads": threads,
+        "slots": processes * threads, "jobs": jobs, "failed": failed, "drain_seconds": round(wall, 1),
         "throughput_jobs_per_min": round(len(ok) / wall * 60, 1),
         "total_p50": round(percentile(totals, 0.5), 1), "total_p95": round(percentile(totals, 0.95), 1),
         "wait_p50": round(percentile(waits, 0.5), 1), "wait_p95": round(percentile(waits, 0.95), 1),
@@ -123,7 +151,9 @@ def run_round(admin_url: str, jobs: int, concurrency: int, base_url: str, head_u
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--jobs", type=int, default=12)
-    parser.add_argument("--concurrency", type=int, nargs="+", default=[1, 2, 4])
+    parser.add_argument("--layouts", nargs="+", default=["1x1", "1x4", "4x1"],
+                        help="processes x threads per process, e.g. 1x4 4x1")
+    parser.add_argument("--repeats", type=int, default=1, help="rounds per layout (rounds are interleaved)")
     parser.add_argument("--out", type=Path, default=REPO / "runs" / "loadtest")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -134,24 +164,28 @@ def main() -> int:
     head_server, head_url = serve(build_head(load_sample(SAMPLE)), workdir, "head")
     results = []
     try:
-        for concurrency in args.concurrency:
-            result = run_round(server.get_uri(), args.jobs, concurrency, base_url, head_url, workdir)
-            results.append(result)
-            print(json.dumps(result), flush=True)
+        # Interleaved (1x4, 4x1, 1x4, 4x1, ...) so a slow drift of the machine hits every layout alike.
+        for repeat in range(args.repeats):
+            for layout in args.layouts:
+                result = run_round(server.get_uri(), args.jobs, layout, base_url, head_url, workdir)
+                result["repeat"] = repeat + 1
+                results.append(result)
+                print(json.dumps(result), flush=True)
     finally:
         base_server.shutdown()
         head_server.shutdown()
         server.cleanup()
 
     machine = f"{platform.system()} {platform.release()}, {platform.processor() or platform.machine()}"
-    lines = ["# Load test: submit-to-verdict latency vs worker concurrency", "",
-             f"Burst of {args.jobs} jobs (sample 001, 3 viewports, no LLM), one machine: {machine}.", "",
-             "| Concurrency | Throughput (jobs/min) | Total p50 / p95 (s) | Queue wait p50 / p95 (s) "
-             "| Processing p50 / p95 (s) | Failed |", "|---|---|---|---|---|---|"]
+    lines = ["# Load test: submit-to-verdict latency vs worker layout (processes x threads)", "",
+             f"Burst of {args.jobs} jobs (sample 001, 3 viewports, no LLM), one machine: {machine}, "
+             f"{multiprocessing.cpu_count()} logical CPUs.", "",
+             "| Layout | Slots | Round | Throughput (jobs/min) | Total p50 / p95 (s) | Queue wait p50 / p95 (s) "
+             "| Processing p50 / p95 (s) | Failed |", "|---|---|---|---|---|---|---|---|"]
     for r in results:
-        lines.append(f"| {r['concurrency']} | {r['throughput_jobs_per_min']} | {r['total_p50']} / {r['total_p95']} | "
-                     f"{r['wait_p50']} / {r['wait_p95']} | {r['processing_p50']} / {r['processing_p95']} | "
-                     f"{r['failed']} |")
+        lines.append(f"| {r['layout']} | {r['slots']} | {r['repeat']} | {r['throughput_jobs_per_min']} | "
+                     f"{r['total_p50']} / {r['total_p95']} | {r['wait_p50']} / {r['wait_p95']} | "
+                     f"{r['processing_p50']} / {r['processing_p95']} | {r['failed']} |")
     (args.out / "results.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (args.out / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     print(f"results: {args.out / 'results.md'}")

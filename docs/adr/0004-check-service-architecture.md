@@ -32,3 +32,39 @@ The CLI checks one PR on one machine. A service must accept checks from CI or we
   - Measured with `docker kill` on the worker container holding a job: the other replica finished it **52 s** after the kill (30 s heartbeat allowance, up to 15 s until the next sweep, about 10 s for the rerun). That is the worst-case added latency for a crash; shortening it trades against false "dead" verdicts on a briefly stalled worker.
   - At-least-once, not exactly-once: if a worker only *looked* dead (e.g. a 30 s pause), its job can run twice. Reruns are safe: a run writes only its own artifacts directory and finishes with a conditional `UPDATE ... WHERE status = 'running'`; the check run on GitHub is updated by its stored id.
 - Tests use a real embedded PostgreSQL (`pgserver`) for integration and e2e tests, and `InMemoryConnector` for unit tests.
+
+## Scaling (measured)
+
+Measured 2026-12-09 on one 32-core Windows laptop with `tools/loadtest/run_load.py`: a burst of 16 jobs, each a full 3-viewport check, no LLM. A layout PxT means P worker processes with T threads each. All layouts start their workers as fresh processes, and rounds are interleaved.
+
+**Question.** The first load test scaled sub-linearly (4 slots gave ~3x throughput) and per-job time grew with concurrency. Is it the GIL?
+
+**Experiment 1: same slots, threads vs processes** (pure-Python pixelmatch). Throughput in jobs/min, per-job processing p50 in parentheses, round 2 (round 1 of 1x4 and 2x2 overlapped with another CPU-heavy run on the machine):
+
+| Slots | 1 process x N threads | N processes x 1 thread |
+|---|---|---|
+| 1 | 4.7 (12.7 s) | same |
+| 4 | 14.3 (16.5 s) | 18.2 (13.0 s) |
+| 8 | 20.9 (22.5 s) | 33.8 (13.6 s) |
+
+Processes keep the single-job time; threads stretch it. So the threads were waiting on something only they share: the interpreter. A profile of one check showed ~4.6 s of Python CPU, of which ~3.6 s (under the profiler) was the pure-Python pixelmatch loop (2.7 M calls to `color_delta`).
+
+**Fix.** Use the C++ port `pybind11-pixelmatch` (MIT, wheels for Windows/Linux/macOS). It was accepted only after a differential test: on all 73 real screenshot pairs under `runs/`, its mask was identical to the pure-Python one (0 differing pixels), and it was 53x faster. The pure-Python port stays as the test oracle (`tests/test_pixelmatch_backend.py`, including Hypothesis-generated images).
+
+**Experiment 2: same layouts after the fix** (two rounds):
+
+| Layout | Throughput (jobs/min) | Processing p50 | Submit-to-verdict p95 |
+|---|---|---|---|
+| 1x1 | 5.0 / 4.5 | 11.5 / 13.1 s | 184 / 202 s |
+| 1x4 | 19.8 / 17.0 | 11.9 / 13.6 s | 49 / 56 s |
+| 4x1 | 20.0 / 17.4 | 11.7 / 13.4 s | 48 / 55 s |
+| 1x8 | 36.5 / 31.3 | 12.6 / 14.5 s | 26 / 31 s |
+| 8x1 | 32.9 / 32.3 | 13.8 / 13.7 s | 29 / 30 s |
+
+Threads now match processes, and 8 slots give ~7x one slot.
+
+**Consequences.**
+- A single uncontended job barely got faster (~12.5 s): pixelmatch was ~1 s of it, and most of a job is waiting on Chromium. The fix pays off only under concurrency, which is exactly where the bottleneck was.
+- Threads are fine again, so a worker can keep using `--concurrency` (one process, shared PostgreSQL connections). Replicas (processes, containers) remain the way to go beyond one machine.
+- Any new pure-Python, CPU-heavy step in a job (e.g. the shift-explanation check on large regions) would reintroduce the same contention. Re-run this experiment when the pipeline changes.
+
