@@ -3,10 +3,16 @@
 This is also the "pixel-only baseline" the benchmark compares against: it is
 roughly what a classic visual-regression tool reports.
 
-Which pixels changed is decided by pixelmatch (Python port of mapbox/pixelmatch,
-the comparator behind many visual-testing tools): a perceptual (YIQ) color
-distance plus anti-aliasing detection, so font-smoothing differences are not
-reported. Grouping changed pixels into regions uses OpenCV.
+Which pixels changed is decided by pixelmatch (mapbox/pixelmatch, the comparator
+behind many visual-testing tools): a perceptual (YIQ) color distance plus
+anti-aliasing detection, so font-smoothing differences are not reported.
+Grouping changed pixels into regions uses OpenCV.
+
+Implementation: the C++ port (pybind11-pixelmatch), not the pure-Python one.
+Measured: same mask on all 73 real screenshot pairs, ~50x faster. The pure-Python
+loop held the GIL for ~3.5 s per check, which made threads in one worker
+process queue behind each other (see docs/adr/0004). The pure-Python port stays
+as the test oracle (tests/test_pixelmatch_backend.py).
 """
 
 from __future__ import annotations
@@ -16,8 +22,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from pixelmatch.contrib.PIL import pixelmatch
 from PIL import Image
+from pybind11_pixelmatch import Options as PixelmatchOptions
+from pybind11_pixelmatch import pixelmatch
 
 from ui_sentinel.models import Box
 
@@ -74,15 +81,28 @@ def changed_pixel_mask(base: np.ndarray, head: np.ndarray, threshold: float = PI
 
     Both inputs must already have the same shape (H, W, 3), values 0-255.
     """
-    # Step 1: pixelmatch works on PIL images; convert our int16 arrays to 8-bit RGBA.
-    base_image = Image.fromarray(base.astype(np.uint8), "RGB").convert("RGBA")
-    head_image = Image.fromarray(head.astype(np.uint8), "RGB").convert("RGBA")
-    # Step 2: diff_mask=True draws ONLY real differences into a transparent
-    #   output image (anti-aliased pixels and unchanged pixels stay transparent).
-    output = Image.new("RGBA", base_image.size, (0, 0, 0, 0))
-    pixelmatch(base_image, head_image, output, threshold=threshold, diff_mask=True)
-    # Step 3: a pixel changed iff pixelmatch painted it (alpha > 0).
-    return np.asarray(output)[:, :, 3] > 0
+    # Step 1: refuse mismatched shapes ourselves. The C++ binding signals bad input by
+    #   returning -1, not by raising, and an unchecked -1 would read as "nothing changed".
+    if base.shape != head.shape or base.ndim != 3 or base.shape[2] != 3:
+        raise ValueError(f"need two (H, W, 3) images of the same shape, got {base.shape} and {head.shape}")
+
+    # Step 2: the binding wants contiguous 8-bit RGBA buffers (opaque alpha, like PIL's RGB->RGBA).
+    def to_rgba(image: np.ndarray) -> np.ndarray:
+        opaque = np.full(image.shape[:2] + (1,), 255, dtype=np.uint8)
+        return np.ascontiguousarray(np.concatenate([image.astype(np.uint8), opaque], axis=2))
+
+    base_rgba, head_rgba = to_rgba(base), to_rgba(head)
+    # Step 3: diffMask=True draws ONLY real differences into a transparent output
+    #   (anti-aliased pixels and unchanged pixels stay transparent).
+    output = np.zeros_like(base_rgba)
+    options = PixelmatchOptions()
+    options.threshold = threshold
+    options.diffMask = True
+    changed_count = pixelmatch(base_rgba, head_rgba, output=output, options=options)
+    if changed_count < 0:
+        raise ValueError("pixelmatch rejected the images (shape or buffer layout)")
+    # Step 4: a pixel changed iff pixelmatch painted it (alpha > 0).
+    return output[:, :, 3] > 0
 
 
 def group_into_regions(

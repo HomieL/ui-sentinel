@@ -15,6 +15,7 @@ Passing tests show that the code matches the author's expectations. They do not 
 | Fault injection (hand-picked) | Would the tests notice if a check were broken? | Each fault is a realistic bug; a test must fail | `tools/testing/fault_injection.py` |
 | Mutation testing (cosmic-ray) | Same question, for every operator and constant in the core modules | Any surviving mutant is a test gap or an equivalent change; each is triaged by hand | see "Mutation testing results" |
 | Chaos test (Docker) | Does a worker crash lose work? | `docker kill` is a real SIGKILL, so nothing in our code can paper over it; the job must still finish, with `attempts == 2` | `pytest -m docker` |
+| Differential test (pixelmatch backends) | Did switching to the C++ pixelmatch change any result? | The pure-Python pixelmatch, which produced every earlier number: masks must be identical (73/73 real screenshot pairs; generated images in CI) | `tests/test_pixelmatch_backend.py` |
 | Differential test (ui-diff) | Does an independent implementation agree? | Disagreements are settled by **looking at the screenshots** | `tools/differential/compare_with_ui_diff.py` |
 | Benchmark labels | Is a finding a real regression? | Screenshots inspected by the author. **Weakest link:** same author as the code. Needs a second, blind annotator | `ui-sentinel eval` |
 
