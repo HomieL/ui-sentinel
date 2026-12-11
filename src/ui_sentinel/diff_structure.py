@@ -154,6 +154,7 @@ def diff_elements(
     #   finding is reported as info: the child finding is the real change,
     #   and any damage the growth causes (overflow, overlap, truncation) is
     #   reported by the geometry layer. See docs/adr/0002.
+    #   (Step 4b below handles the other direction: neighbors stretched by a sibling.)
     for index in resized_only_findings:
         container = findings[index]
         holds_another_finding = any(
@@ -163,6 +164,37 @@ def diff_elements(
         if holds_another_finding:
             container.severity = "info"
             container.detail += " (container of other changes)"
+
+    # Step 4b: neighbors that were only stretched or squeezed by a sibling's change.
+    #   In a flex/grid row, cells share a height (and a line shares its width):
+    #   when the Free plan's card grows, the Pro and Enterprise cards are
+    #   stretched to match; when a button gets narrower, the input next to it
+    #   gets wider. Such an element changed nothing itself. It is info when its
+    #   PARENT also holds a real change (not inside the element itself).
+    #   "Real" = a warning that is not itself resized-only, so two stretched
+    #   siblings can never justify each other. Found on real pages (Bootstrap
+    #   examples); see docs/adr/0002.
+    #   Accepted cost: a leaf squeezed by a sibling without visible damage (no
+    #   truncation/overflow/overlap, e.g. an image squashed narrower) is info too.
+    real_change_boxes = [
+        finding.box for index, finding in enumerate(findings)
+        if index not in resized_only_findings and finding.severity != "info"
+    ]
+    for index in resized_only_findings:
+        neighbor = findings[index]
+        if neighbor.severity == "info":
+            continue
+        element = head_by_key.get(neighbor.keys[0]) or base_by_key.get(neighbor.keys[0])
+        parent = head_by_key.get(element.parent_key) if element and element.parent_key else None
+        if parent is None:
+            continue
+        own_area = neighbor.box.expanded(1)
+        sibling_changed = any(
+            parent.box.expanded(1).contains(box) and not own_area.contains(box) for box in real_change_boxes
+        )
+        if sibling_changed:
+            neighbor.severity = "info"
+            neighbor.detail += " (stretched or squeezed by a sibling's change)"
 
     # Step 5: drop inherited echoes. CSS `color`, `font-*` etc. are inherited,
     #   so changing a button's color also changes the computed color of the
@@ -206,6 +238,6 @@ def diff_issues(base_issues: list[PageIssue], head_issues: list[PageIssue], view
         seen_in_head.add(issue.identity)
         findings.append(
             Finding(layer="geometry", kind=issue.kind, severity="error", viewport_name=viewport_name,
-                    box=issue.box, keys=issue.keys, detail=issue.detail)
+                    box=issue.box, keys=issue.keys, detail=issue.detail, related_keys=issue.related_keys)
         )
     return findings

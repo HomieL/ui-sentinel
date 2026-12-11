@@ -14,6 +14,7 @@ identical renders (an ablation, not three separate runs):
 from __future__ import annotations
 
 import difflib
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -101,16 +102,43 @@ def explaining_boxes(findings: list[Finding]) -> list[Box]:
     return boxes
 
 
-def observed_shifts(findings: list[Finding]) -> list[tuple[int, int]]:
-    """Distinct (dx, dy) displacements of elements that exist in both versions, most common first."""
-    counts: dict[tuple[int, int], int] = {}
+def observed_shifts(findings: list[Finding]) -> list[tuple[float, float]]:
+    """Distinct (dx, dy) displacements of elements that exist in both versions, most common first.
+
+    Kept fractional (to 0.01 px): real pages size things in rem/em, so an element
+    often moves by e.g. 2.6 px, and its anti-aliased edges then match neither the
+    2 px nor the 3 px shifted base (see explained_share, rule b). Shifts that
+    bracket the same pair of whole-pixel shifts count as one.
+    """
+    counts: dict[tuple[int, int, int, int], int] = {}
+    representative: dict[tuple[int, int, int, int], tuple[float, float]] = {}
     for finding in findings:
         if finding.base_box is None:
             continue
-        shift = (round(finding.box.x - finding.base_box.x), round(finding.box.y - finding.base_box.y))
-        if shift != (0, 0):
-            counts[shift] = counts.get(shift, 0) + 1
-    return [shift for shift, _ in sorted(counts.items(), key=lambda item: -item[1])][:MAX_SHIFTS_TRIED]
+        dx = round(finding.box.x - finding.base_box.x, 2)
+        dy = round(finding.box.y - finding.base_box.y, 2)
+        if dx == 0 and dy == 0:
+            continue
+        bracket = (math.floor(dx), math.ceil(dx), math.floor(dy), math.ceil(dy))
+        counts[bracket] = counts.get(bracket, 0) + 1
+        representative.setdefault(bracket, (dx, dy))
+    ranked = sorted(counts.items(), key=lambda item: -item[1])
+    return [representative[bracket] for bracket, _ in ranked][:MAX_SHIFTS_TRIED]
+
+
+def _shifted(base_pixels: np.ndarray, x0: int, y0: int, x1: int, y1: int, dx: int, dy: int) -> np.ndarray | None:
+    """Base pixels displaced by whole pixels (dx, dy), cut to the region; None where the source is off-image."""
+    image_height, image_width = base_pixels.shape[:2]
+    src_y0, src_y1, src_x0, src_x1 = y0 - dy, y1 - dy, x0 - dx, x1 - dx
+    clip_y0, clip_y1 = max(src_y0, 0), min(src_y1, image_height)
+    clip_x0, clip_x1 = max(src_x0, 0), min(src_x1, image_width)
+    if clip_y1 <= clip_y0 or clip_x1 <= clip_x0:
+        return None
+    # Where the source falls outside the image there is nothing to compare: -1000 never matches 0-255.
+    shifted = np.full((y1 - y0, x1 - x0, base_pixels.shape[2]), -1000, dtype=np.int32)
+    shifted[clip_y0 - src_y0: clip_y1 - src_y0, clip_x0 - src_x0: clip_x1 - src_x0] = \
+        base_pixels[clip_y0:clip_y1, clip_x0:clip_x1]
+    return shifted
 
 
 def explained_share(
@@ -119,8 +147,9 @@ def explained_share(
     base_pixels: np.ndarray,
     head_pixels: np.ndarray,
     boxes: list[Box],
-    shifts: list[tuple[int, int]],
+    shifts: list[tuple[float, float]],
     pixel_threshold: int = PIXEL_CHANNEL_THRESHOLD,
+    common_size: tuple[int, int] | None = None,
 ) -> float:
     """Fraction of the region's changed pixels that the structure layer explains.
 
@@ -128,9 +157,18 @@ def explained_share(
       (a) it lies inside the box (base or head) of a leaf structure/geometry finding, OR
       (b) it equals the base pixel displaced by one of the element shifts the
           structure layer observed, i.e. it is the same content, just moved.
+      (c) it lies outside `common_size`, the area both screenshots cover: there
+          one version has no page at all, so the "difference" is the page getting
+          taller/shorter/wider. That is never a defect by itself; what caused it
+          is reported elsewhere (moved or removed elements, horizontal overflow).
     Rule (b) is what lets a layout cascade (banner pushes everything down)
     be recognized as "moved", including borders and backgrounds that belong
     to no single changed element. See docs/adr/0002.
+
+    Fractional shifts (rule b): an edge moved by 2.6 px is anti-aliased, so its
+    pixels are a blend of the 2 px and the 3 px shifted base. A head pixel is
+    explained when every channel lies between those whole-pixel candidates
+    (plus the threshold). For a whole-pixel shift this is the plain equality test.
 
     Boundary (deliberate, found by a property test): when (x - dx, y - dy)
     falls outside the screenshot, there is no base pixel to compare, so the
@@ -157,22 +195,28 @@ def explained_share(
         if bx1 > bx0 and by1 > by0:
             covered[by0:by1, bx0:bx1] = True
 
-    # Step 3 (rule b): for each observed shift, does head here == base at (x - dx, y - dy)?
-    head_patch = head_pixels[y0:y1, x0:x1]
-    image_height, image_width = base_pixels.shape[:2]
+    # Step 3 (rule b): for each observed shift, does head here match base displaced by it?
+    head_patch = head_pixels[y0:y1, x0:x1].astype(np.int32)
     for dx, dy in shifts:
-        # Source rectangle in base, clipped to the image.
-        src_y0, src_y1 = y0 - dy, y1 - dy
-        src_x0, src_x1 = x0 - dx, x1 - dx
-        clip_y0, clip_y1 = max(src_y0, 0), min(src_y1, image_height)
-        clip_x0, clip_x1 = max(src_x0, 0), min(src_x1, image_width)
-        if clip_y1 <= clip_y0 or clip_x1 <= clip_x0:
+        # The whole-pixel shifts that bracket (dx, dy): 1, 2 or 4 candidates.
+        candidates = [
+            _shifted(base_pixels, x0, y0, x1, y1, int(sx), int(sy))
+            for sx in {math.floor(dx), math.ceil(dx)}
+            for sy in {math.floor(dy), math.ceil(dy)}
+        ]
+        if any(candidate is None for candidate in candidates):
             continue
-        # Where the shifted source falls outside the image, there is nothing to compare: leave uncovered.
-        shifted_base = np.full_like(head_patch, -1000)  # -1000 can never match a 0-255 pixel
-        shifted_base[clip_y0 - src_y0: clip_y1 - src_y0, clip_x0 - src_x0: clip_x1 - src_x0] = \
-            base_pixels[clip_y0:clip_y1, clip_x0:clip_x1]
-        covered |= np.abs(head_patch - shifted_base).max(axis=2) <= pixel_threshold
+        low = np.minimum.reduce(candidates)
+        high = np.maximum.reduce(candidates)
+        # -1000 (off-image) in any candidate makes `low` -1000 and the test fail there: conservative.
+        inside = (head_patch >= low - pixel_threshold) & (head_patch <= high + pixel_threshold) & (low > -1000)
+        covered |= inside.all(axis=2)
+
+    # Step 3b (rule c): outside the area both pages cover.
+    if common_size is not None:
+        common_height, common_width = common_size
+        covered[max(common_height - y0, 0):, :] = True
+        covered[:, max(common_width - x0, 0):] = True
 
     # Step 4: share of changed pixels that are covered.
     return float((region_mask & covered).sum()) / changed
@@ -211,7 +255,7 @@ def diff_viewport(
     unexplained = [
         finding for finding in pixel_findings
         if explained_share(finding.box, pixel_result.mask, pixel_result.base_pixels, pixel_result.head_pixels,
-                           boxes, shifts) < EXPLAINED_PIXEL_SHARE
+                           boxes, shifts, common_size=pixel_result.common_size) < EXPLAINED_PIXEL_SHARE
     ]
 
     # Step 5: accessibility-tree diff as plain text (evidence for reviewers).

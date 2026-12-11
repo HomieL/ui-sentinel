@@ -184,3 +184,58 @@ def test_parent_and_child_with_the_same_box_and_change_keep_exactly_one_finding(
     head = [element("testid=link", box=(0, 0, 80, 20), styles=blue),
             element("testid=link>span", box=(0, 0, 80, 20), styles=blue)]
     assert kinds(diff_elements(base, head, "d")) == [("style_changed", "testid=link", "warning")]
+
+
+# ---- step 4b: neighbors stretched or squeezed by a sibling (found on the Bootstrap pricing page) ----
+
+def pricing_row(free_card_height, pro_card_height, free_text="Sign up"):
+    """A flex row of two equal-height cards; the Free card's button text decides its height."""
+    return [
+        element("row", box=(0, 0, 400, max(free_card_height, pro_card_height))),  # the row grows with its cards
+        element("row>free", box=(0, 0, 200, free_card_height), parent="row"),
+        element("row>free>button", box=(10, 250, 180, free_card_height - 260), text=free_text, parent="row>free"),
+        element("row>pro", box=(200, 0, 200, pro_card_height), parent="row"),
+    ]
+
+
+def test_a_card_stretched_to_match_its_changed_sibling_is_info():
+    base = pricing_row(300, 300)
+    head = pricing_row(330, 330, free_text="Start your free 30-day trial")
+    findings = {f.keys[0]: f for f in diff_elements(base, head, "desktop")}
+    assert findings["row>free>button"].severity == "warning"      # the real change
+    assert findings["row>free"].severity == "info"                # container of it (step 4)
+    assert findings["row>pro"].severity == "info"                 # stretched sibling (step 4b)
+    assert "sibling" in findings["row>pro"].detail
+
+
+def test_two_stretched_siblings_cannot_justify_each_other():
+    # Both resized, nothing else changed: there is no real change in their parent, so both stay warnings.
+    base = [element("row", box=(0, 0, 400, 300)),
+            element("row>a", box=(0, 0, 200, 300), parent="row"), element("row>b", box=(200, 0, 200, 300), parent="row")]
+    head = [element("row", box=(0, 0, 400, 300)),
+            element("row>a", box=(0, 0, 200, 340), parent="row"), element("row>b", box=(200, 0, 200, 340), parent="row")]
+    assert {f.keys[0]: f.severity for f in diff_elements(base, head, "d")} == {"row>a": "warning", "row>b": "warning"}
+
+
+def test_a_change_outside_the_parent_does_not_excuse_a_resize():
+    base = [element("row", box=(0, 0, 400, 100)), element("row>a", box=(0, 0, 200, 100), parent="row"),
+            element("footer", box=(0, 500, 400, 20), text="(c) 2025")]
+    head = [element("row", box=(0, 0, 400, 100)), element("row>a", box=(0, 0, 120, 100), parent="row"),
+            element("footer", box=(0, 500, 400, 20), text="(c) 2026")]
+    assert {f.keys[0]: f.severity for f in diff_elements(base, head, "d")} == {"row>a": "warning", "footer": "warning"}
+
+
+def test_an_element_without_a_known_parent_keeps_its_severity():
+    base = [element("a", box=(0, 0, 200, 100)), element("b", box=(0, 200, 50, 20), text="x")]
+    head = [element("a", box=(0, 0, 120, 100)), element("b", box=(0, 200, 50, 20), text="y")]
+    assert {f.keys[0]: f.severity for f in diff_elements(base, head, "d")}["a"] == "warning"
+
+
+def test_accepted_cost_a_squeezed_leaf_is_info_too():
+    # Documented trade-off (docs/adr/0002): an image squeezed by a sibling's growth, with no
+    # truncation/overflow/overlap, is reported as info. Pinned so the cost stays visible.
+    base = [element("row", box=(0, 0, 400, 100)), element("row>img", box=(0, 0, 200, 100), tag="img", parent="row"),
+            element("row>text", box=(200, 0, 200, 100), text="short", parent="row")]
+    head = [element("row", box=(0, 0, 400, 100)), element("row>img", box=(0, 0, 60, 100), tag="img", parent="row"),
+            element("row>text", box=(60, 0, 340, 100), text="a much longer description", parent="row")]
+    assert {f.keys[0]: f.severity for f in diff_elements(base, head, "d")}["row>img"] == "info"

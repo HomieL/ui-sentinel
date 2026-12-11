@@ -178,6 +178,10 @@
     elements.push({
       key, tag: element.tagName.toLowerCase(), ownText: ownText(element),
       box, visible, styles, attributes, isTruncated: truncated,
+      // Document order visits a parent before its children, so its key is known here.
+      // null for children of <body> (body itself is not collected). Used to tell a
+      // neighbor that was only stretched by a sibling's change (diff_structure step 4).
+      parentKey: keyByElement.get(element.parentElement) || null,
     });
     if (visible) visibleRecords.push({ element, key, box, rect });
   }
@@ -213,6 +217,11 @@
         // a base that already overflowed is not re-reported because a
         // different element now sticks out.
         keys: ["page"],
+        // Who sticks out. Not part of the identity (keys) above, but it is what a
+        // reviewer must fix, and evaluation matches the finding to the element that
+        // overflows through these: overflowing content lies OUTSIDE its container's
+        // box by definition, so box overlap can never connect the two.
+        relatedKeys: offenders.map((r) => r.key),
         box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY },
         detail: "page is " + pageWidth + "px wide in a " + viewportWidth + "px viewport; sticking out: " +
           offenders.map((r) => r.key).join(", "),

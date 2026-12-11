@@ -61,6 +61,9 @@ class PixelDiffResult:
     mask: np.ndarray
     base_pixels: np.ndarray
     head_pixels: np.ndarray
+    # (height, width) of the area BOTH screenshots cover, before padding. Outside it
+    # one version has no page at all, so a "difference" there is the page-size change.
+    common_size: tuple[int, int] = (0, 0)
 
 
 def _load_rgb(path: str) -> np.ndarray:
@@ -156,6 +159,7 @@ def diff_screenshots(base_path: str, head_path: str, diff_image_path: Path | Non
     """Compare two screenshots; write a diff image (unless path is None); return the changed regions."""
     base = _load_rgb(base_path)
     head = _load_rgb(head_path)
+    common_size = (min(base.shape[0], head.shape[0]), min(base.shape[1], head.shape[1]))
 
     # Step 1: make both images the same size. If the head page got taller,
     #   the extra strip is compared against padding, so it counts as changed.
@@ -188,4 +192,5 @@ def diff_screenshots(base_path: str, head_path: str, diff_image_path: Path | Non
         mask=mask,
         base_pixels=base,
         head_pixels=head,
+        common_size=common_size,
     )
