@@ -342,6 +342,7 @@ def _element_from_json(raw: dict) -> ElementSnapshot:
         styles=dict(raw["styles"]),
         attributes=dict(raw["attributes"]),
         is_truncated=bool(raw["isTruncated"]),
+        parent_key=raw.get("parentKey"),
     )
 
 
@@ -351,4 +352,5 @@ def _issue_from_json(raw: dict) -> PageIssue:
         keys=tuple(raw["keys"]),
         box=_box_from_json(raw["box"]),
         detail=raw.get("detail", ""),
+        related_keys=tuple(raw.get("relatedKeys", ())),
     )

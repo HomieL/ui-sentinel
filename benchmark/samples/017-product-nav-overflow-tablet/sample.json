@@ -1,0 +1,28 @@
+{
+  "id": "017-product-nav-overflow-tablet",
+  "base": "../../pages/bootstrap/product.html",
+  "intent": "Add 'Careers', 'Developers', 'Community' and 'Partners' links to the top navigation.",
+  "edits": [
+    {
+      "old": "<li class=\"nav-item\"><a class=\"nav-link\" href=\"#\">Tour</a></li>",
+      "new": "<li class=\"nav-item\"><a class=\"nav-link text-nowrap\" href=\"#\">Tour</a></li>\n              <li class=\"nav-item\"><a class=\"nav-link text-nowrap\" href=\"#\">Careers</a></li>\n              <li class=\"nav-item\"><a class=\"nav-link text-nowrap\" href=\"#\">Developers</a></li>\n              <li class=\"nav-item\"><a class=\"nav-link text-nowrap\" href=\"#\">Community</a></li>\n              <li class=\"nav-item\"><a class=\"nav-link text-nowrap\" href=\"#\">Partners</a></li>"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "#offcanvas>div:nth-of-type(2)>ul:nth-of-type(1)"
+    ],
+    "regressions": [
+      {
+        "kind": "horizontal_overflow",
+        "element": "#offcanvas>div:nth-of-type(2)>ul:nth-of-type(1)",
+        "viewports": [
+          "tablet"
+        ],
+        "note": "screenshots: at 768px the page becomes 844px wide and the last links run off the screen; desktop fits, mobile folds links into the menu"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "The md breakpoint shows all links in one row; at tablet width they no longer fit."
+}

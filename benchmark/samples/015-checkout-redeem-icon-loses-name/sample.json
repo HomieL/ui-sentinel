@@ -1,0 +1,30 @@
+{
+  "id": "015-checkout-redeem-icon-loses-name",
+  "base": "../../pages/bootstrap/checkout.html",
+  "intent": "Replace the 'Redeem' text on the promo-code button with a check-mark icon to save space.",
+  "edits": [
+    {
+      "old": "<button type=\"submit\" class=\"btn btn-secondary\">Redeem</button>",
+      "new": "<button type=\"submit\" class=\"btn btn-secondary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M13.485 1.431a1.473 1.473 0 0 1 2.104 2.062l-7.84 9.801a1.473 1.473 0 0 1-2.12.04L.431 8.138a1.473 1.473 0 0 1 2.084-2.083l4.111 4.112 6.82-8.69z\"/></svg></button>"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "body:nth-of-type(1)>div:nth-of-type(1)>main:nth-of-type(1)>div:nth-of-type(2)>div:nth-of-type(1)>form:nth-of-type(1)>div:nth-of-type(1)>button:nth-of-type(1)"
+    ],
+    "regressions": [
+      {
+        "kind": "a11y_violation",
+        "element": "body:nth-of-type(1)>div:nth-of-type(1)>main:nth-of-type(1)>div:nth-of-type(2)>div:nth-of-type(1)>form:nth-of-type(1)>div:nth-of-type(1)>button:nth-of-type(1)",
+        "viewports": [
+          "desktop",
+          "tablet",
+          "mobile"
+        ],
+        "note": "icon-only button (svg aria-hidden) with no aria-label: no accessible name"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "Icon-only button with no aria-label: screen readers announce just 'button'."
+}

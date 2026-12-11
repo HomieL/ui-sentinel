@@ -1,0 +1,19 @@
+{
+  "id": "012-clean-pricing-cta-copy",
+  "base": "../../pages/bootstrap/pricing.html",
+  "intent": "Change the Free plan button copy to 'Start your free 30-day trial'.",
+  "edits": [
+    {
+      "old": "class=\"w-100 btn btn-lg btn-outline-primary\"\n                >\n                  Sign up for free",
+      "new": "class=\"w-100 btn btn-lg btn-outline-primary\"\n                >\n                  Start your free 30-day trial"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "body:nth-of-type(1)>div:nth-of-type(1)>main:nth-of-type(1)>div:nth-of-type(1)>div:nth-of-type(1)>div:nth-of-type(1)>div:nth-of-type(2)>button:nth-of-type(1)"
+    ],
+    "regressions": [],
+    "incomplete": []
+  },
+  "notes": "Same copy change as 011, allowed to wrap. Clean."
+}

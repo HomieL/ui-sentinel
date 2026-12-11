@@ -132,9 +132,9 @@ The benchmark measures recall, false-positive rate (especially on clean PRs), co
 | Layered (L1 + L3 + pixel regions they don't explain) | 12/12 | 1 | 0/4 |
 
 - The 3 bugs the structure layer misses are all in one sample (010): a background-image regression that leaves no trace in the recorded DOM/styles. The pixel layer catches it.
-- The one remaining layered false positive is the extra strip of a page that became wider than the phone screen (sample 004). It is caused by the real bug, but it is counted as a false positive under the scoring rules.
+- The one remaining layered false positive was the extra strip of a page that became wider than the phone screen (sample 004). It is caused by the real bug, but it was counted as a false positive under the scoring rules. Since 2026-12-10 it is explained as a page-size change (ADR 0002, rule 4c), so this table's layered row is now 12/12, 0, 0/4.
 - Scoring rules are in [evaluation.py](src/ui_sentinel/evaluation.py); the design choices behind the numbers are in [ADR 0002](docs/adr/0002-separate-consequences-from-changes.md).
-- Mean time per sample (3 viewports × 2 renders + all diffs, browser reused): **6.7 s** (max 11.4 s); most of it is pure-Python pixelmatch on full-page screenshots.
+- Mean time per sample (3 viewports × 2 renders + all diffs, browser reused): **6.7 s** (max 11.4 s) with the pure-Python pixelmatch used at the time; about 5 s since the switch to the C++ port (ADR 0004).
 - Reused vs hand-written components: [ADR 0003](docs/adr/0003-reuse-proven-tools.md) (Argos stabilization, axe-core, pixelmatch).
 
 **Noise controls.** The same page rendered 100 times (99 comparisons against run 0), nothing changed:
@@ -144,7 +144,31 @@ The benchmark measures recall, false-positive rate (especially on clean PRs), co
 | Noise controls off | 99/99 (mean 3.7 regions) | 99/99 (mean 8.3 findings) |
 | Noise controls on | 0/99 | 0/99 |
 
-**Caveats.** These numbers come from a small synthetic benchmark the author built: one base page, with the bugs and noise sources chosen to exercise each layer. They show that the mechanisms work on known bug classes. They do not show accuracy on real projects. Next: samples on real open-source front ends, and the LLM intent compiler in place of oracle intent.
+**Caveats.** These numbers come from a small synthetic benchmark the author built: one base page, with the bugs and noise sources chosen to exercise each layer. They show that the mechanisms work on known bug classes. They do not show accuracy on real projects.
+
+### Real pages (measured 2026-12-10)
+
+Nine new samples on four of Bootstrap's official example pages (pricing, checkout, product, album; MIT), imported reproducibly
+by [tools/benchmark/import_bootstrap_examples.py](tools/benchmark/import_bootstrap_examples.py). Unlike the synthetic page,
+they have almost no `data-testid`/`id`, so elements are matched by DOM path. Each sample is a realistic "agent PR" (5 with a
+regression, 4 clean, including a large layout move and an inserted card that shifts every later card's path). Labels were
+written from screenshots (and, for one occlusion, measured boxes) **before** the tool's output on them was read.
+
+| Layered method, samples 011-019 | Recall | False-positive findings | Clean PRs flagged |
+|---|---|---|---|
+| Before any change (held out: the code had never seen these pages) | 10/11 | 22 | 2/4 |
+| After four fixes (dev set: these samples informed the fixes) | 11/11 | 0 | 0/4 |
+| Pixel diff only, for reference (unchanged) | 2/11 | 302 | 3/4 |
+
+The held-out row is the honest generalization number. The false positives fell into four classes, each fixed by a general rule
+with unit tests for where it must and must not apply (details: [ADR 0002](docs/adr/0002-separate-consequences-from-changes.md), "Real pages"):
+
+1. Equal-height cards **stretched by a sibling's change**, and an input widened when the button beside it shrank, were reported as "resized" (15 findings).
+2. **The page got shorter or wider**, so pixels were compared against padding where one version has no page at all.
+3. Content **moved by a fractional shift** (2.6 px): its anti-aliased edges match neither the 2 px nor the 3 px shifted base.
+4. The one "miss" was a **scoring blind spot**, not a detection miss: overflowing links lie outside their nav's box by definition, so the overflow could not be matched to the labeled nav by area. The finding now names the offending elements, and matching accepts descendants.
+
+**Next:** a fresh batch of samples written and labeled after this code is frozen, as the next held-out measurement; then a second, blind annotator (see [docs/testing.md](docs/testing.md)).
 
 ## License
 

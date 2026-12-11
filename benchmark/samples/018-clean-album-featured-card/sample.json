@@ -1,0 +1,19 @@
+{
+  "id": "018-clean-album-featured-card",
+  "base": "../../pages/bootstrap/album.html",
+  "intent": "Add a 'Featured' card at the start of the album grid.",
+  "edits": [
+    {
+      "old": "<div class=\"row row-cols-1 row-cols-sm-2 row-cols-md-3 g-3\">\n            <div class=\"col\">",
+      "new": "<div class=\"row row-cols-1 row-cols-sm-2 row-cols-md-3 g-3\">\n            <div class=\"col\">\n              <div class=\"card shadow-sm border-primary\">\n                <div class=\"card-body\">\n                  <span class=\"badge text-bg-primary mb-2\">Featured</span>\n                  <p class=\"card-text\">Our pick this week: a collection of shots from the coast.</p>\n                </div>\n              </div>\n            </div>\n            <div class=\"col\">"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "body:nth-of-type(1)>main:nth-of-type(1)>div:nth-of-type(1)>div:nth-of-type(1)>div:nth-of-type(1)"
+    ],
+    "regressions": [],
+    "incomplete": []
+  },
+  "notes": "Clean. Inserting a sibling shifts the nth-of-type path of every later card: a test of key-based element matching on a page without ids."
+}

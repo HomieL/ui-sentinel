@@ -232,7 +232,7 @@ Python 3.12, FastAPI, Playwright (Python), Redis + RQ, PostgreSQL, pixelmatch / 
 | M1 | Minimal pipeline (CLI) | `ui-sentinel diff base.html head.html` → a11y diff + pixel diff image | Done |
 | M2 | First benchmark samples | "Make Buy-now blue" + mobile price truncation, detected end to end | Done (10 samples) |
 | M3 | Intent compiler + replay | Checklist JSON → Playwright assertions; re-run makes 0 LLM calls | Built: compile (Claude, structured output, cached), replay via Playwright assertions, incomplete detection; e2e with hand-written checklists + fake client. **Not yet run against the real API** |
-| M4 | Injected-bug benchmark v1 + baseline numbers | First measured recall / FP table | Phase-1 table done (oracle intent); grow samples on real OSS front ends |
+| M4 | Injected-bug benchmark v1 + baseline numbers | First measured recall / FP table | Phase-1 table done (oracle intent); 9 samples on real pages (Bootstrap examples) with held-out and after-fix numbers. Next: a fresh held-out batch, blind second annotator |
 | M5 | Backend (queue, workers, cache, GitHub App) | PR comment on a real repo (trace.run / AlgoQuest) | Built (ADR 0004): API, Postgres queue, workers, idempotency, retries, stalled-job recovery, check-run reporting, load test, Docker stack + chaos test. Not yet: real GitHub App, real repo |
 | M6 | Real agent PR study + write-up | Blog post; upstream reports of verified regressions only | |
 
@@ -243,7 +243,7 @@ Python 3.12, FastAPI, Playwright (Python), Redis + RQ, PostgreSQL, pixelmatch / 
 - **Geometry checks** (truncation, overlap, occlusion, overflow) are still hand-written, because no maintained library exists. Each one is covered by a browser test.
 - **Occlusion** is checked only inside the first viewport, because `elementFromPoint` only sees the viewport.
 - **Fonts** are system fonts (Arial). Renders are stable on one machine; cross-machine stability needs a pinned Docker image.
-- **The benchmark is small and synthetic:** 10 samples, one base page, injected by the author. Its numbers show that the method works on known bug classes. They do not show performance in the wild.
+- **The benchmark is small:** 19 samples, 10 on one synthetic page and 9 on four real (Bootstrap example) pages, all written and labeled by the author. The real-page numbers include a held-out measurement, but the bugs are still injected, not observed in real agent PRs.
 
 ## 9. Risks
 
