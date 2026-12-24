@@ -75,6 +75,7 @@ class ElementSnapshot:
     styles: dict[str, str]      # a fixed subset of computed styles (see render.py STYLE_PROPERTIES)
     attributes: dict[str, str]  # a fixed subset of attributes that affect accessibility/interaction
     is_truncated: bool          # content is clipped by overflow:hidden/clip (text cut off)
+    parent_key: str | None = None  # key of the parent element; None for children of <body>
 
 
 @dataclass
@@ -92,6 +93,9 @@ class PageIssue:
     keys: tuple[str, ...]
     box: Box               # where it is, for evidence and for evaluation matching
     detail: str = ""
+    # Elements involved that are NOT part of the identity, e.g. the elements that make
+    # the page overflow (the identity is just "page"). For evidence and evaluation matching.
+    related_keys: tuple[str, ...] = ()
 
     @property
     def identity(self) -> tuple[str, tuple[str, ...]]:
@@ -139,3 +143,5 @@ class Finding:
     # For an element present in both versions: where it was in base. Needed
     # because a moved element changes pixels at BOTH its old and new spot.
     base_box: Box | None = None
+    # Other elements involved but not the finding's subject (see PageIssue.related_keys).
+    related_keys: tuple[str, ...] = ()

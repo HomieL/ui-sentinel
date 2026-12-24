@@ -1,0 +1,29 @@
+{
+  "id": "019-album-fixed-navbar-covers-hero",
+  "base": "../../pages/bootstrap/album.html",
+  "intent": "Keep the top navigation bar visible while scrolling.",
+  "edits": [
+    {
+      "old": "<header data-bs-theme=\"dark\">",
+      "new": "<header data-bs-theme=\"dark\" class=\"fixed-top\">"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "body:nth-of-type(1)>header:nth-of-type(1)"
+    ],
+    "regressions": [
+      {
+        "kind": "element_occluded",
+        "element": "body:nth-of-type(1)>main:nth-of-type(1)>section:nth-of-type(1)>div:nth-of-type(1)>div:nth-of-type(1)>h1:nth-of-type(1)",
+        "viewports": [
+          "tablet",
+          "mobile"
+        ],
+        "note": "measured: header ends at y=56, h1 starts at y=48; elementFromPoint at the h1's top hits the navbar. Desktop: h1 starts at 96, not covered"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "fixed-top takes the header out of the flow, so the hero section starts underneath it (sticky-top was the right fix)."
+}

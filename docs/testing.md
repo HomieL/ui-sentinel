@@ -17,6 +17,7 @@ Passing tests show that the code matches the author's expectations. They do not 
 | Chaos test (Docker) | Does a worker crash lose work? | `docker kill` is a real SIGKILL, so nothing in our code can paper over it; the job must still finish, with `attempts == 2` | `pytest -m docker` |
 | Differential test (pixelmatch backends) | Did switching to the C++ pixelmatch change any result? | The pure-Python pixelmatch, which produced every earlier number: masks must be identical (73/73 real screenshot pairs; generated images in CI) | `tests/test_pixelmatch_backend.py` |
 | Differential test (ui-diff) | Does an independent implementation agree? | Disagreements are settled by **looking at the screenshots** | `tools/differential/compare_with_ui_diff.py` |
+| Label existence (browser) | Does every labeled key name an element the collector actually reports? | A real render of base and head | `tests/test_benchmark.py::test_labels_name_rendered_elements` |
 | Benchmark labels | Is a finding a real regression? | Screenshots inspected by the author. **Weakest link:** same author as the code. Needs a second, blind annotator | `ui-sentinel eval` |
 
 ## What these checks found (2026-12-08)
@@ -53,4 +54,5 @@ The extra mutant comes from the echo-removal fix. The survivors that remain are 
 
 1. **Benchmark labels have the same author as the detector.** Plan: a blind annotation pass by a second person (screenshots only, no tool output), then Cohen's κ.
 2. **No independent labeled dataset.** ReDeCheck's subjects have no public human labels; its 26-page replication repo is gone (404); the other subject repo has no license. VERVE and XBIDetective datasets are not yet checked.
-3. **All samples come from one synthetic page.** Real open-source front ends and real agent PRs are needed before any accuracy claim generalizes.
+3. **Samples come from 5 pages (1 synthetic, 4 Bootstrap examples), with injected bugs.** Real agent PRs are needed before any accuracy claim generalizes.
+4. **Held-out vs dev set.** Samples 011-019 were held out when first measured; four fixes were then made because of them, so they are now a dev set. Each new batch is measured once, before any change it motivates, and that first number is the one reported as held out.

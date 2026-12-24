@@ -1,0 +1,30 @@
+{
+  "id": "016-checkout-labels-low-contrast",
+  "base": "../../pages/bootstrap/checkout.html",
+  "intent": "Make the billing form labels a bit lighter and smaller so the inputs stand out.",
+  "edits": [
+    {
+      "old": "</style>\n  </head>",
+      "new": "  .needs-validation .form-label { color: #b8bcc2; font-size: .8rem; }\n    </style>\n  </head>"
+    }
+  ],
+  "labels": {
+    "intended_elements": [
+      "body:nth-of-type(1)>div:nth-of-type(1)>main:nth-of-type(1)>div:nth-of-type(2)>div:nth-of-type(2)>form:nth-of-type(1)"
+    ],
+    "regressions": [
+      {
+        "kind": "a11y_violation",
+        "element": "body:nth-of-type(1)>div:nth-of-type(1)>main:nth-of-type(1)>div:nth-of-type(2)>div:nth-of-type(2)>form:nth-of-type(1)",
+        "viewports": [
+          "desktop",
+          "tablet",
+          "mobile"
+        ],
+        "note": "screenshots: labels barely readable; #b8bcc2 on #f8f9fa is far below WCAG AA 4.5:1. One regression for the form, not one per label (13), so one bug counts once"
+      }
+    ],
+    "incomplete": []
+  },
+  "notes": "#b8bcc2 on the page background fails WCAG AA contrast for small text."
+}
