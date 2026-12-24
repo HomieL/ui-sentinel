@@ -87,18 +87,21 @@ curl localhost:8000/api/checks/1   # status, attempts, verdict
 - **GitHub reporting** as one check run per job, created once and then updated (needs a GitHub App: `UI_SENTINEL_GITHUB_APP_ID` + `UI_SENTINEL_GITHUB_PRIVATE_KEY_FILE`).
 - **Sandbox:** the browser may only load the job's base and head hosts; all non-GET requests are blocked.
 - Without Docker: `ui-sentinel init-db`, `ui-sentinel serve`, `ui-sentinel worker --concurrency 2` with `UI_SENTINEL_DATABASE_URL` set.
-- **Load test** (`tools/loadtest/run_load.py`, measured 2026-12-08, one 32-core Windows laptop, embedded PostgreSQL):
-  a burst of 12 jobs (each a full 3-viewport check of sample 001, no LLM), one worker process:
+- **Load test** (`tools/loadtest/run_load.py`, one 32-core Windows laptop, embedded PostgreSQL): a burst of 16 jobs,
+  each a full 3-viewport check of sample 001 (no LLM). Layout = worker processes x threads per process; 2 interleaved
+  rounds each (round-to-round spread is about 10-15%). Full tables: [ADR 0004](docs/adr/0004-check-service-architecture.md#scaling-measured).
 
-  | Concurrency | Throughput (jobs/min) | Submit-to-verdict p50 / p95 | Queue wait p50 / p95 | Processing p50 / p95 |
-  |---|---|---|---|---|
-  | 1 | 4.7 | 83.4 / 146.4 s | 70.7 / 133.7 s | 12.7 / 12.9 s |
-  | 2 | 8.5 | 49.2 / 84.4 s | 35.2 / 70.3 s | 14.1 / 14.1 s |
-  | 4 | 14.3 | 33.9 / 50.4 s | 17.1 / 33.9 s | 16.9 / 17.0 s |
+  | Layout | Throughput, pure-Python pixelmatch (jobs/min) | Throughput, C++ pixelmatch (jobs/min) | Submit-to-verdict p95, C++ |
+  |---|---|---|---|
+  | 1x1 | 4.3 / 4.7 | 5.0 / 4.5 | 184 / 202 s |
+  | 1x8 (threads) | 21.4 / 20.9 | **36.5 / 31.3** | 26 / 31 s |
+  | 8x1 (processes) | 33.7 / 33.8 | 32.9 / 32.3 | 29 / 30 s |
 
-  In a burst, p95 is mostly queue wait. Scaling is sub-linear (4x slots, about 3x throughput), and per-job processing
-  time grows with concurrency. Hypothesis, **not yet tested:** jobs in one worker process are threads, and the
-  pure-Python pixel diff contends for the GIL, so scaling out should use more worker *processes* rather than more threads.
+  The first load test scaled sub-linearly. Holding the slot count fixed and moving slots from threads into processes
+  showed why: 8 processes beat 8 threads by 1.6x, and per-job time grew with threads only. A profile pointed at the
+  pure-Python pixelmatch loop holding the GIL. Replacing it with the C++ port (identical masks on all 73 real
+  screenshot pairs; differential test in CI) made threads as fast as processes: 8 slots now give ~7x one slot.
+  In a burst, p95 is mostly queue wait.
 - Status: tested end to end in-process against a real PostgreSQL (embedded, via `pgserver`), and as the real
   docker-compose stack (postgres:16, API, 2 worker replicas) by `pytest -m docker`, including the chaos test above.
   **The GitHub App path has not been run yet.**

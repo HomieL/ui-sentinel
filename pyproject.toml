@@ -12,7 +12,7 @@ dependencies = [
     "pillow>=10",                  # load/save screenshots
     "numpy>=1.26",                 # pixel arithmetic
     "opencv-python-headless>=4.9", # connected components for grouping changed pixels into regions
-    "pixelmatch>=0.4",             # perceptual pixel diff with anti-aliasing detection (port of mapbox/pixelmatch)
+    "pybind11-pixelmatch==0.1.6",  # perceptual pixel diff + anti-aliasing detection (C++ port of mapbox/pixelmatch, MIT)
     "anthropic>=2.18",             # Claude API: compiles the PR intent into a checklist (structured outputs)
     "pydantic>=2",                 # checklist schema + validation of the LLM's output
     # --- service (M5) ---
@@ -26,6 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
+    "pixelmatch>=0.4",      # pure-Python pixelmatch: test oracle for the C++ port (tests/test_pixelmatch_backend.py)
     "pytest-cov>=7",        # coverage
     "hypothesis[numpy]>=6", # property-based tests
     "cosmic-ray>=8",        # mutation testing (tools/testing/cosmic-ray.toml)
