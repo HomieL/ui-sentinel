@@ -2,8 +2,14 @@
 
 **Intent-conformance checks for AI-authored UI pull requests.**
 
-> Status: Phase 1 (diff layers, benchmark v0) and M3 (intent checklist, replay, incomplete detection) are built and tested.
-> The LLM compile step has NOT yet been run against the real API, so there are no measured numbers for compile quality or cost.
+| | |
+|---|---|
+| **Engineering** | Intent verification for AI-written UI changes · DOM, accessibility-tree and geometry diffs before pixels · noise controls for dynamic content · responsive checks at three viewports · Playwright automation · a Postgres-backed check service · precision and recall evaluation |
+| **Results** | Held-out real pages: 10 of 11 regressions caught, 22 false findings vs. 302 for a pixel-diff baseline ([table](#real-pages-measured-2026-12-10), [per sample](docs/research/eval-v2-heldout-results.md)). 8 worker slots give about 7× one slot after a GIL bottleneck was removed ([ADR 0004](docs/adr/0004-check-service-architecture.md#scaling-measured)). |
+| **Run it** | [Quickstart](#quickstart-phase-1-structure--geometry--pixel-layers-no-llm-yet) · tests: `pytest` · service: `docker compose up --build` |
+
+> Status: the diff layers, the intent checklist with replay (M3), the real-page benchmark (M4) and the check service (M5) are built and tested.
+> The LLM compile step has NOT yet been run against the real API, so there are no measured numbers for compile quality or cost; benchmark numbers use oracle intent.
 
 ## The problem
 
@@ -160,7 +166,7 @@ written from screenshots (and, for one occlusion, measured boxes) **before** the
 | After four fixes (dev set: these samples informed the fixes) | 11/11 | 0 | 0/4 |
 | Pixel diff only, for reference (unchanged) | 2/11 | 302 | 3/4 |
 
-The held-out row is the honest generalization number. The false positives fell into four classes, each fixed by a general rule
+The held-out row is the honest generalization number. A rerun of all 19 samples on macOS keeps recall at 23/23 but adds 34 false findings on one clean sample, so the pixel layer still depends on the platform ([eval-v3-macos-rerun-results.md](docs/research/eval-v3-macos-rerun-results.md)). The false positives fell into four classes, each fixed by a general rule
 with unit tests for where it must and must not apply (details: [ADR 0002](docs/adr/0002-separate-consequences-from-changes.md), "Real pages"):
 
 1. Equal-height cards **stretched by a sibling's change**, and an input widened when the button beside it shrank, were reported as "resized" (15 findings).
